@@ -159,8 +159,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
   const warned = new Set<string>();
   context.subscriptions.push(
     vscode.workspace.onDidChangeTextDocument((e) => {
-      // A person's edit makes the document dirty; a reload from disk (generate.ps1, git) doesn't.
-      if (!e.contentChanges.length || !e.document.isDirty || warned.has(e.document.uri.toString())) return;
+      // A person's edit makes the document dirty; a reload from disk (generate.ps1, git) doesn't. A clean
+      // document's first edit comes as not dirty yet, then as a change of the dirty state alone (no
+      // contentChanges): that one counts too, or the warning would wait for the second keystroke.
+      if (!e.document.isDirty || warned.has(e.document.uri.toString())) return;
       const rel = relative(root, e.document.uri);
       if (!rel || !(rel === 'infra/main.bicep' || rel.startsWith('.github/workflows/'))) return;
       if (!isGenerated(e.document.getText())) return;

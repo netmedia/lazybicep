@@ -156,7 +156,14 @@ The screenshots come from a demo project (the example spec, "Contoso Shop") and 
 
 ## The VS Code extension
 
-The same work from VS Code: the map and the answers with help and their problems on their lines, the plan of an environment and its start, and every run the terminal UI has. Like `lazybicep`, it only runs the project's own `infra\azure-setup.ps1` and `infra\generate.ps1` (as `powershell -NoProfile -ExecutionPolicy Bypass -File`), with your `az` and `gh` sign-in. It stores nothing and never starts anything by itself. It is made for a kit of 0.4.0 or later. With an older kit, problems land on a file's first line (0.3.0: only the full check; before 0.3.0: no validation), so update the kit: `.\initintoproject.ps1 <project>\infra -Update`.
+The same work from VS Code:
+- the map and the answers with help, and their problems on their lines;
+- an environment's plan and its start;
+- every run the terminal UI has.
+
+Like `lazybicep`, the extension only runs the project's own `infra\azure-setup.ps1` and `infra\generate.ps1`. It runs them as `powershell -NoProfile -ExecutionPolicy Bypass -File`, with your `az` and `gh` sign-in. It stores nothing and never starts anything by itself.
+
+It is made for a kit of 0.4.0 or later. With an older kit, problems land on a file's first line (0.3.0: only the full check; before 0.3.0: no validation). Update the kit with `.\initintoproject.ps1 <project>\infra -Update`.
 
 ### Install
 
@@ -167,46 +174,151 @@ gh release download v0.4.0 --repo netmedia/lazybicep --pattern *.vsix
 code --install-extension lazybicep-0.4.0.vsix
 ```
 
-Or in VS Code: Extensions → `...` → **Install from VSIX...**. A newer `.vsix` installed the same way replaces the old one. Build one yourself from the repository with `cd vscode`, `npm ci`, `npm run package`.
+You can also install it in VS Code: Extensions → `...` → **Install from VSIX...**. To update, install a newer `.vsix` the same way; it replaces the old one. To build one yourself from the repository, run `cd vscode`, `npm ci` and `npm run package`.
 
 Then open the project's folder, the one with `infra\`, and trust it when VS Code asks. The extension doesn't run in an untrusted workspace, because it runs the project's scripts.
 
-### What it does
+### The window at a glance
 
-- **Where it starts:** in a folder with `infra\infra.map.json` or `infra\kit.json`. The status bar shows the kit's version and the open problems; click it to validate.
-- **The map and the answers with help:** `infra\infra.map.json` and `infra\environments\*.json` get the kit's schemas, with completion, hover help and their shape checked. The map names its own schema (`"$schema": "./infra.map.schema.json"`), so the project's own catalog kinds count.
-- **Problems on their lines:** saving the map, an answers file, `naming.json` or the catalog runs `-Validate -All -Json -NoBuild`. Each problem goes on its line in the Problems panel. **LazyBicep: Validate** runs the full check, which also covers `main.bicep`, the workflows and the Bicep build.
-- **The LazyBicep view** (the activity bar):
-  - the environments, each complete or with how many answers are open;
-  - the resources and what each connects to; a click opens the resource in the map;
-  - the catalog's kinds; `+` adds one.
-- **Generate** and **Prepare answers** do what `generate.ps1` and `-Answers -Environment <env>` do. Like every run, they save the open files first.
-- **A warning** when you edit `main.bicep` or a `# GENERATED` workflow: Generate overwrites it, so change the map instead.
+The screenshots come from the Contoso Shop demo, with fake Azure and GitHub CLIs. Names, numbers and open items are only examples. `cd vscode`, then `npm run screenshots`, makes them again. That opens a real VS Code, offline, and never starts anything.
+
+![VS Code with the LazyBicep view, the map open at a resource and the kit version in the status bar](images/vscode-overview.png)
+
+- **Where it starts:** in a folder that has `infra\infra.map.json` or `infra\kit.json`.
+- **The LazyBicep icon** in the activity bar opens the **Project** view.
+- **The status bar** shows `LazyBicep <kit version>` and the open problems: ⊗ 3 means three errors, ✓ means none. Click it to validate.
+- **The view's title** has these buttons:
+  - **Validate** (✓✓);
+  - **Generate** (⚙);
+  - **Refresh** (↻);
+  - **Stop**, a red square, only while a run goes.
+- **The view's `...` menu** has **Add resource** and **New project**.
+
+### The Project view
+
+| Part | What it shows | What you can do |
+| --- | --- | --- |
+| **Environments** | Each environment that has answers in `infra\environments\`: **complete** (✓), or **N open** (⚠) with how many answers are still missing | Hover for two buttons: **Show plan** and **Prepare answers**. Right-click for the runs (below) |
+| **Resources** | Every resource of the map: its key and its catalog kind. Expand one to see what it connects to (→ out, ← in) | Click to open the map at that resource. Right-click for **Remove resource from the map** |
+| **Catalog** | The kinds you can add (the kit's and the project's own) | **+** on a kind adds a resource of that kind |
+
+The view follows the files: the resources and the catalog when the map or the catalog changes, the environments' state after each validation (on save), and everything on **Refresh** and after a run.
+
+### The map and the answers in the editor
+
+`infra\infra.map.json` and `infra\environments\*.json` get the kit's JSON schemas, so VS Code completes keys and values, explains them on hover, and checks their shape as you type. The map names its own schema (`"$schema": "./infra.map.schema.json"`, written by the kit). The project's own catalog kinds therefore count too.
+
+![Completion of a resource's kind in the map: the catalog's kinds](images/vscode-completion.png)
+
+**Problems on their lines.** Saving the map, an answers file, `naming.json` or a catalog file runs `azure-setup.ps1 -Validate -All -Json -NoBuild`. This check is offline, and a second save soon after waits for it. Each problem goes on its line, and into the Problems panel with its environment (`LazyBicep(test)`). **Validate** runs the full check, which also covers `main.bicep`, the workflows and the Bicep build.
+
+![The open answers of test underlined on their lines and listed in the Problems panel](images/vscode-problems.png)
+
+An answer that is still empty can show twice: as the schema's warning (`String does not match the pattern ...`) and as the kit's error, which says what to put in. Read the kit's error.
+
+If the kit stops on a file it can't read, for example an answers file with broken JSON, the problems shown before stay. The status bar then shows the kit's error, and the *LazyBicep* output (View → Output) says why.
+
+**Generated files.** `main.bicep` and every workflow that starts with `# GENERATED` come from the map. The first edit you make in one brings a warning, and **Open the map** goes to where the change belongs. Generate overwrites the file.
+
+![The warning on editing the generated main.bicep](images/vscode-generated-warning.png)
+
+### The commands
+
+Every command is in the Command Palette (`Ctrl+Shift+P`, type `LazyBicep`). The view's buttons and menus run the same commands. A command that needs an environment asks for one when you start it from the palette.
+
+![The LazyBicep commands in the Command Palette](images/vscode-commands.png)
+
+| Command | In the view | Runs | Changes |
+| --- | --- | --- | --- |
+| Validate | title ✓✓, status bar | `-Validate -All -Json` (full check, with Bicep build) | nothing |
+| Generate main.bicep and the workflows | title ⚙ | `generate.ps1` | `main.bicep`, `.github\workflows` |
+| Prepare answers of an environment | environment: ✎, menu | `-Answers -Environment <env>`: asks the environment's questions and saves the answers | `infra\environments\<env>.json` |
+| Show the plan of an environment | environment: ▤, menu | `-SummaryOnly -Environment <env> -Json` | nothing (reads Azure and GitHub) |
+| Dry run | environment menu | `-Ui -DryRun -Environment <env>` | nothing (asks, shows, saves nothing) |
+| Check (saved answers, no questions) | environment menu | `-Ui -Check -Environment <env>` | nothing |
+| Start (each change asked) | environment menu | `-Ui -Start -Interactive -Environment <env>` | Azure and GitHub, each change confirmed |
+| Remove all of an environment | environment menu | `-Ui -Remove -Environment <env>` | deletes the environment, after typed confirmations |
+| Add resource | title `...`, catalog kind **+** | `-Ui -AddResource [-Kind <kind>]` | the map, then generates |
+| Remove resource from the map | resource menu | `-Ui -RemoveResource -Key <key>` | the map, then generates |
+| New project | title `...`, the view without a map | `-Ui -Init`: ask, from the solution, from Azure, from a Bicep template or a spec | creates the map |
+| Refresh | title ↻ | reads the files again | nothing |
+| Stop the run | title ■, status bar | stops the run that goes (asks first) | — |
+
+Every run saves the open, changed files first, because the kit reads them from disk.
 
 ### An environment: the plan and the start
 
-**Show plan** (an environment's button in the view) reads `-SummaryOnly -Environment <env> -Json` and shows it in a page: the summary, the destructive part in red, the counts and the question. It reads Azure and GitHub and changes nothing. When answers are still open, the page lists what is missing instead.
+**Show plan** (▤ on an environment) reads the plan with `-SummaryOnly` and shows it in a page. The page has:
+- the GitHub environment and the plan's hash;
+- the counts: created, changed, deleted or replaced, and irreversible;
+- what will happen, step by step, with the destructive part in red;
+- the cost, and the question.
 
-**Start this plan** is only on that page. Type each confirmation exactly as asked: `start <env>`, and for production also its name. The extension then runs `-Start -Environment <env> -Confirm <typed> -PlanHash <hash>` in a terminal, so exactly the plan you read runs, or nothing does. If Azure changed in the meantime, the start stops with exit 5 and the page reads the new plan. Closing the terminal doesn't stop a start.
+It reads Azure and GitHub and changes nothing. When answers are still open, the page lists what is missing instead, and the Problems panel has them on their lines.
+
+![The plan of test: the counts and what will happen](images/vscode-plan.png)
+
+At the end of the page:
+- **Read the plan again** reads it once more.
+- **Start this plan...** asks you to type each confirmation exactly as the question says: `start <env>`, and for production also its name.
+
+The extension then runs `-Start -Environment <env> -Confirm <typed> -PlanHash <hash>` in a terminal, so exactly the plan you read runs, or nothing does. Closing the terminal doesn't stop a start. The start ends in a message:
+
+| Exit | Message | What to do |
+| --- | --- | --- |
+| 0 | `<env>` is started: nothing open | — |
+| 1 | started, with open items | the end of the terminal lists them (next steps by hand) |
+| 3 | the answers are incomplete or unusable: nothing changed | the Problems panel |
+| 4 | not confirmed: nothing changed | type the confirmation exactly as asked |
+| 5 | the plan changed since it was shown: nothing changed | the page reads the new plan; read it, then start again |
 
 ### The runs of the terminal UI
 
-From an environment's right-click menu: **Dry run**, **Check**, **Start (each change asked)** and **Remove all**. From the view's title and menus: **Add resource**, **Remove resource**, and **New project** in a folder without a map. They are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`):
+Right-click an environment for its runs. They are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`), so both behave the same.
 
-- **Questions** come as VS Code inputs:
-  - a choice is a pick with the default chosen;
-  - yes/no is a pick; for a destructive change, No comes first and is chosen;
-  - several choices are a multi-pick;
-  - text goes in an input box.
-- **Typed confirmations** (`delete prod`, a resource's name) are always typed, never filled in. The back button returns to the previous question, until the first change.
-- **Start (each change asked)** asks every question and every change, even with complete answers. That is `-Interactive`. The start with one typed confirmation is the plan page's.
-- **Output:** the log goes to the *LazyBicep runs* output, the current step shows as progress, and DNS records to add come in a page. The end is a message that names the exit code.
-- **Stop** (the status bar or the view's title) asks first, then stops the setup and what it started. What was already done stays.
-- **One run at a time:** a start, a run, Generate and Prepare answers share one lock. A plan page opened during a run waits for it.
+![The right-click menu of an environment: Dry run, Check, Start, Show plan, Prepare answers, Remove all](images/vscode-environment-menu.png)
 
-Settings: `lazybicep.powershell` (empty: `powershell` on Windows, `pwsh` elsewhere) and `lazybicep.validateOnSave`.
+**The questions** come as VS Code inputs at the top of the window:
+- a choice is a pick, with the default chosen;
+- yes/no is a pick; for a destructive change, **No** comes first and is chosen;
+- several choices are a multi-pick, with the defaults ticked;
+- text goes in an input box, with the default shown (`Enter` keeps it).
 
-Agents keep using the scripts. They prepare and check answers, but they never start (AI-Assisted Development Rules 4.9). A start in VS Code is always a person's click and typing.
+Typed confirmations (`delete prod`, a resource's name) are always typed, never filled in. The **←** arrow goes back to the previous question, until the first change. The earlier answer is offered again.
+
+![An Add resource question as a multi-pick: which apps use the new storage account](images/vscode-question.png)
+
+**While it runs:**
+- the log goes to the *LazyBicep runs* output (lazybicep's log);
+- the current step shows as a notification with progress;
+- the status bar shows **Stop: <run>**;
+- DNS records you must add come in a page.
+
+**Stop** asks first, then stops the setup and what it started (`az`, `gh`). It is in the status bar and the view's title, and closing a question or **Cancel** on the notification does the same. What was done already stays: a dry run shows the state, and a start run again finishes it.
+
+**The end** is a message: done, done with N open (the log lists them), the answers incomplete (exit 3), or an error. **Show the log** opens the output.
+
+![A finished dry run of test: the summary in the output and the message with its open items](images/vscode-dry-run.png)
+
+**Start (each change asked)** passes `-Interactive`, so every question and every change is asked, even when the saved answers are complete. That is the console's Start. The start with one typed confirmation is the plan page's.
+
+**One run at a time.** A start, a run, Generate and Prepare answers share one lock. A second one is refused with "... is running; wait for it to end". A plan page opened during a run waits for it to end, then reads its plan.
+
+**New project.** In a folder with `infra\` but no map, the view offers **New project**, the same as `n` in lazybicep. It sets the map up from an analysis of the solution, from Azure, from a Bicep template or from a spec, or one resource at a time from the catalog. Nothing in Azure changes until a start.
+
+### Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `lazybicep.powershell` | empty | The PowerShell that runs the kit: `powershell` (Windows PowerShell 5.1) or `pwsh`. Empty: `powershell` on Windows, `pwsh` elsewhere |
+| `lazybicep.validateOnSave` | on | Validate (offline, `-NoBuild`) when the map, an answers file, `naming.json` or the catalog is saved |
+
+### Safety
+
+- **No secrets:** the extension stores nothing. It uses your `az` and `gh` sign-in, as the scripts do.
+- **Untrusted workspaces:** the extension doesn't run in one, because it would run that folder's scripts.
+- **Starting:** nothing starts without a person. The plan's start is a click plus the typed confirmation, and **Start (each change asked)** asks before every change.
+- **Agents:** they keep using the scripts. They prepare and check answers (`-Answers`, `-Validate`), but they never start (AI-Assisted Development Rules 4.9).
 
 ## Identities and roles
 
