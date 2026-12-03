@@ -1,6 +1,7 @@
 # A release: a tag v<version> (the version of infra/kit.json and vscode/package.json, on develop or main) builds
 # the VS Code extension's .vsix with the tests CI runs and attaches it to the GitHub release of that tag (made when
-# there is none). Internal: no Marketplace; installed with code --install-extension lazybicep-<version>.vsix.
+# there is none) as lazybicep-<version>.vsix. Internal: no Marketplace. The repository has it too
+# (vscode/lazybicep.vsix, installed by install-vscode.exe); the release fails when that one isn't current.
 # Two jobs: the build runs third-party npm code with a read-only token; only the publish job, which runs none,
 # may write.
 name: Release
@@ -58,12 +59,20 @@ jobs:
       - run: npm test
       - name: The extension in VS Code (fake az and gh)
         run: npm run test:vscode
-      - name: The .vsix
-        run: npm run package
+      - name: The committed vscode/lazybicep.vsix is what the sources make
+        run: npm run check:vsix
+      - name: The .vsix, named with its version for the release
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          npm run package
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item lazybicep.vsix "lazybicep-$($env:TAG.TrimStart('v')).vsix"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lazybicep-vsix
-          path: vscode/*.vsix
+          path: vscode/lazybicep-*.vsix
           if-no-files-found: error
 
   publish:

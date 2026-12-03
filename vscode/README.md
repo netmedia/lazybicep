@@ -4,7 +4,24 @@ A front end to a project's LazyBicep kit (`infra/`), as `lazybicep` is: all the 
 `infra/azure-setup.ps1` and `infra/generate.ps1`. The extension never starts anything in Azure by itself. Plan:
 [docs/plans/vscode-extension.md](../docs/plans/vscode-extension.md).
 
-## What it does (0.4.0)
+## Install
+
+Internal, not in the Marketplace. From a clone of LazyBicep: `git pull`, then `.\install-vscode.exe` at the root
+(VS Code, Insiders, Cursor, Windsurf, VSCodium; `-Editor code` for one, `-Uninstall`; `./install-vscode.sh` on macOS
+and Linux). It installs `vscode/lazybicep.vsix`. Every GitHub release carries the same as `lazybicep-<version>.vsix`.
+
+## What it does (0.4.1)
+
+### The kit from the extension (0.4.1)
+
+- The extension carries the kit of its version (`kit/`: `initintoproject.ps1` and `infra/`, copied by
+  `scripts/copy-kit.mjs` at build).
+- **Add LazyBicep to this project:** in a folder without LazyBicep the view offers it (the icon shows in every
+  folder). It asks, then runs `initintoproject.ps1 <folder>\infra`; the view starts and offers New project. The kit
+  put in another way (`initintoproject` in a terminal, `git pull`) starts the view too.
+- **Update the kit:** when the project's kit is older than the extension's (said once per version; the view's
+  `...`), `initintoproject.ps1 <folder>\infra -Update`; when `main.bicep` changes with it, Generate is offered. A
+  newer kit than the extension's: install the extension of that version.
 
 ### The editor (milestone B)
 
@@ -79,7 +96,8 @@ npm test               # unit tests (vitest): -Validate -Json, problem places, t
                        # the -Ui client against recorded runs (test/fixtures/ui-*.txt)
 npm run test:vscode    # in a real VS Code (@vscode/test-electron, downloaded to .vscode-test/)
 npm run build          # dist/extension.js and the schemas from ../infra
-npm run package        # lazybicep-<version>.vsix (vsce; minified, with ../LICENSE)
+npm run package        # lazybicep.vsix (vsce; minified, with ../LICENSE and the kit): commit it
+npm run check:vsix     # the committed lazybicep.vsix is what the sources make (CI runs it)
 npm run screenshots    # the developer guide's docs/images/vscode-*.png (the demo in a real VS Code, offline)
 ```
 

@@ -4,7 +4,19 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## Unreleased
+## 0.4.1 (in progress on `develop`)
+
+- **VS Code: Add LazyBicep to this project.** The extension carries the kit of its version (`initintoproject.ps1`
+  and `infra/`). In a folder without LazyBicep its view offers to add it (the LazyBicep icon shows in every
+  folder): `initintoproject.ps1 <folder>\infra`, then New project. No clone of LazyBicep needed.
+- **VS Code: Update the kit.** When a project's kit is older than the extension's: `initintoproject -Update` from the
+  extension (offered once per version; the view's `...`); Generate is offered when `main.bicep` changes with it.
+- **The extension in the repository:** `vscode/lazybicep.vsix` (`npm run package`), installed by
+  **`install-vscode.exe`** / `.ps1` / `.sh` in VS Code, Insiders, Cursor, Windsurf, VSCodium (as LazySpec does). CI
+  fails when it isn't what the sources make (`npm run check:vsix`); a release attaches it as
+  `lazybicep-<version>.vsix`.
+- `initintoproject.ps1` writes UTF-8 when its output is redirected (the extension reads it).
+- `build-exe.ps1` builds `install-vscode.exe` too.
 
 - **The developer guide's VS Code section in detail**, with screenshots (`docs/images/vscode-*.png`): the window, the
   Project view, the editor's help and problems, every command with what it runs, the plan page and its exit codes,

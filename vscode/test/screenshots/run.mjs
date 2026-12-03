@@ -19,8 +19,13 @@ const out = resolve(process.argv[2] || join(repo, 'docs', 'images'));
 const port = 9333;
 const base = mkdtempSync(join(tmpdir(), 'lazybicep-shots-'));
 const project = join(base, 'contoso-shop');
-const userData = join(base, 'user-data');
+// A project without LazyBicep yet (its code only): the view offers Add LazyBicep to this project.
+const plain = join(base, 'contoso-web');
 try {
+  mkdirSync(join(plain, 'src'), { recursive: true });
+  writeFileSync(join(plain, 'README.md'), '# Contoso Web\n');
+  writeFileSync(join(plain, 'src', 'Program.cs'), 'var app = WebApplication.CreateBuilder(args).Build();\napp.Run();\n');
+  execFileSync('git', ['-C', plain, 'init', '-q']);
   cpSync(join(repo, 'infra'), join(project, 'infra'), { recursive: true });
   rmSync(join(project, 'infra', 'main.bicep'), { force: true });
   cpSync(join(ext, 'test', 'fixtures', 'infra.map.json'), join(project, 'infra', 'infra.map.json'));
@@ -29,8 +34,7 @@ try {
   execFileSync('git', ['-C', project, 'init', '-q']);
   execFileSync('git', ['-C', project, 'remote', 'add', 'origin', 'https://github.com/contoso/shop.git']);
   // A clean, light VS Code: no welcome page, no chat, no tips; the same look on every machine.
-  mkdirSync(join(userData, 'User'), { recursive: true });
-  writeFileSync(join(userData, 'User', 'settings.json'), JSON.stringify({
+  const settings = {
     'workbench.colorTheme': 'Default Light Modern',
     'workbench.startupEditor': 'none',
     'workbench.tips.enabled': false,
@@ -46,19 +50,26 @@ try {
     'update.mode': 'none',
     'extensions.ignoreRecommendations': true,
     'security.workspace.trust.enabled': false,
-  }, null, 2));
+  };
   mkdirSync(out, { recursive: true });
-  await runTests({
-    extensionDevelopmentPath: ext,
-    extensionTestsPath: join(here, 'shots.cjs'),
-    launchArgs: [project, '--disable-extensions', '--skip-welcome', '--skip-release-notes', `--user-data-dir=${userData}`, `--remote-debugging-port=${port}`],
-    extensionTestsEnv: {
-      PATH: `${join(repo, 'tests', 'fakes')}${delimiter}${process.env.PATH}`,
-      LAZYBICEP_FAKE_LOG: join(base, 'fake-calls.log'),
-      LAZYBICEP_SHOTS_OUT: out,
-      LAZYBICEP_SHOTS_PORT: String(port),
-    },
-  });
+  // Two sets, each in its own VS Code: the project without LazyBicep (plain), then the demo (demo).
+  for (const [set, folder] of [['plain', plain], ['demo', project]]) {
+    const userData = join(base, `user-data-${set}`);
+    mkdirSync(join(userData, 'User'), { recursive: true });
+    writeFileSync(join(userData, 'User', 'settings.json'), JSON.stringify(settings, null, 2));
+    await runTests({
+      extensionDevelopmentPath: ext,
+      extensionTestsPath: join(here, 'shots.cjs'),
+      launchArgs: [folder, '--disable-extensions', '--skip-welcome', '--skip-release-notes', `--user-data-dir=${userData}`, `--remote-debugging-port=${port}`],
+      extensionTestsEnv: {
+        PATH: `${join(repo, 'tests', 'fakes')}${delimiter}${process.env.PATH}`,
+        LAZYBICEP_FAKE_LOG: join(base, 'fake-calls.log'),
+        LAZYBICEP_SHOTS_OUT: out,
+        LAZYBICEP_SHOTS_PORT: String(port),
+        LAZYBICEP_SHOTS_SET: set,
+      },
+    });
+  }
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

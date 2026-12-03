@@ -72,6 +72,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Run by a program (the VS Code extension reads it): its output in UTF-8, so the boxes and marks arrive as they are.
+if ([Console]::IsOutputRedirected) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { } }
 $kit = Join-Path $PSScriptRoot 'infra'
 $manifest = Get-Content (Join-Path $kit 'kit.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 

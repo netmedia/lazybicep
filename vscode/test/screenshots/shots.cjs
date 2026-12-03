@@ -63,6 +63,7 @@ async function clean() {
 exports.run = async function () {
   cdp = await devtools();
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+  if (process.env.LAZYBICEP_SHOTS_SET === 'plain') return plainSet();
   const api = await vscode.extensions.getExtension('netmedia.lazybicep').activate();
   const root = api.root;
   const answersFile = path.join(root, 'infra', 'environments', 'test.json');
@@ -100,7 +101,7 @@ exports.run = async function () {
 
   // 4. The commands.
   await cmd('workbench.action.quickOpen', '>LazyBicep: ');
-  await shot('commands', 1200, { width: 1040, height: 340 });
+  await shot('commands', 1200, { width: 1040, height: 370 });
   await cmd('workbench.action.closeQuickOpen');
 
   // 5. Generate, then a hand edit of main.bicep: the warning.
@@ -175,3 +176,16 @@ exports.run = async function () {
   fs.writeFileSync(mapFile, before);
   cdp.close();
 };
+
+// A project without LazyBicep: the view's offer, then the kit from the extension and the offer of New project.
+async function plainSet() {
+  const plain = vscode.workspace.workspaceFolders[0].uri.fsPath;
+  const api = await vscode.extensions.getExtension('netmedia.lazybicep').activate();
+  await sleep(1500);
+  await clean();
+  await cmd('workbench.view.extension.lazybicep');
+  await shot('add-kit', 1500, { width: 720, height: 300 });
+  if (!(await api.kit.add(plain, false))) throw new Error('the kit did not go in (see the LazyBicep output)');
+  await shot('kit-added', 2500);
+  cdp.close();
+}

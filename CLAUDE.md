@@ -3,6 +3,13 @@
 A project's Azure infrastructure from one map, with a terminal UI. The kit is `infra/` (`infra/LAZYBICEP.md` is
 its reference); `initintoproject.ps1` puts it into a project. Work goes to `develop` through pull requests.
 
+## The VS Code extension
+
+`vscode/` is the extension; `vscode/lazybicep.vsix` is its committed package, which `install-vscode.exe` installs.
+After changing `vscode/` or a kit file (`infra/`, `initintoproject.ps1`: the extension carries the kit), run
+`npm run package` in `vscode/` and commit `vscode/lazybicep.vsix` with the change. CI fails when it isn't current
+(`npm run check:vsix`).
+
 ## Documents
 
 - **The developer guide:** `docs/DEVELOPER-GUIDE.md` is the source. Its Word edition,

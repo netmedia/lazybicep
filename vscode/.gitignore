@@ -1,6 +1,9 @@
 node_modules/
 dist/
 schemas/
+kit/
 .vscode-test/
+# The .vsix of npm run package is committed (install-vscode.exe installs it); others aren't.
 *.vsix
+!lazybicep.vsix
 LICENSE
