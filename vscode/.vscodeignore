@@ -1,0 +1,8 @@
+# Only the bundle, the schemas, the icon, README, LICENSE and package.json go into the .vsix.
+**
+!package.json
+!README.md
+!LICENSE
+!dist/extension.js
+!schemas/*.json
+!media/**

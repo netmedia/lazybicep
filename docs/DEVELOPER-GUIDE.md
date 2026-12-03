@@ -4,7 +4,7 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.3.1) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.4.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
@@ -27,6 +27,7 @@ The pieces:
 | `analyze.ps1` | `infra\` | Reads the solution and suggests resources |
 | `import.ps1` | `infra\` | Reads existing Azure resource groups and suggests a map (read-only) |
 | `route.ps1` | `infra\` | Tells a workflow which environment a branch deploys to |
+| VS Code extension | `lazybicep-<version>.vsix` on the GitHub release | The map with help, problems on their lines, the plan and its start, the UI's runs |
 
 Every script explains itself: run it with `-Help` (or `-h`). In the UI, `?` shows the keys of the current screen. Full reference: `infra/LAZYBICEP.md` in any project.
 
@@ -152,6 +153,60 @@ The screenshots come from a demo project (the example spec, "Contoso Shop") and 
 **Run: finished dry run** — `!` marks the steps that still have open items; the log lists them along with the next steps.
 
 ![LazyBicep finished dry run with open items](images/tui-run-done.png)
+
+## The VS Code extension
+
+The same work from VS Code: the map and the answers with help and their problems on their lines, the plan of an environment and its start, and every run the terminal UI has. Like `lazybicep`, it only runs the project's own `infra\azure-setup.ps1` and `infra\generate.ps1` (as `powershell -NoProfile -ExecutionPolicy Bypass -File`), with your `az` and `gh` sign-in. It stores nothing and never starts anything by itself. It is made for a kit of 0.4.0 or later. With an older kit, problems land on a file's first line (0.3.0: only the full check; before 0.3.0: no validation), so update the kit: `.\initintoproject.ps1 <project>\infra -Update`.
+
+### Install
+
+The extension is internal. It is not in the Marketplace: every release of LazyBicep on GitHub (netmedia/lazybicep, Releases) carries `lazybicep-<version>.vsix`. Take the one of your kit's version:
+
+```powershell
+gh release download v0.4.0 --repo netmedia/lazybicep --pattern *.vsix
+code --install-extension lazybicep-0.4.0.vsix
+```
+
+Or in VS Code: Extensions → `...` → **Install from VSIX...**. A newer `.vsix` installed the same way replaces the old one. Build one yourself from the repository with `cd vscode`, `npm ci`, `npm run package`.
+
+Then open the project's folder, the one with `infra\`, and trust it when VS Code asks. The extension doesn't run in an untrusted workspace, because it runs the project's scripts.
+
+### What it does
+
+- **Where it starts:** in a folder with `infra\infra.map.json` or `infra\kit.json`. The status bar shows the kit's version and the open problems; click it to validate.
+- **The map and the answers with help:** `infra\infra.map.json` and `infra\environments\*.json` get the kit's schemas, with completion, hover help and their shape checked. The map names its own schema (`"$schema": "./infra.map.schema.json"`), so the project's own catalog kinds count.
+- **Problems on their lines:** saving the map, an answers file, `naming.json` or the catalog runs `-Validate -All -Json -NoBuild`. Each problem goes on its line in the Problems panel. **LazyBicep: Validate** runs the full check, which also covers `main.bicep`, the workflows and the Bicep build.
+- **The LazyBicep view** (the activity bar):
+  - the environments, each complete or with how many answers are open;
+  - the resources and what each connects to; a click opens the resource in the map;
+  - the catalog's kinds; `+` adds one.
+- **Generate** and **Prepare answers** do what `generate.ps1` and `-Answers -Environment <env>` do. Like every run, they save the open files first.
+- **A warning** when you edit `main.bicep` or a `# GENERATED` workflow: Generate overwrites it, so change the map instead.
+
+### An environment: the plan and the start
+
+**Show plan** (an environment's button in the view) reads `-SummaryOnly -Environment <env> -Json` and shows it in a page: the summary, the destructive part in red, the counts and the question. It reads Azure and GitHub and changes nothing. When answers are still open, the page lists what is missing instead.
+
+**Start this plan** is only on that page. Type each confirmation exactly as asked: `start <env>`, and for production also its name. The extension then runs `-Start -Environment <env> -Confirm <typed> -PlanHash <hash>` in a terminal, so exactly the plan you read runs, or nothing does. If Azure changed in the meantime, the start stops with exit 5 and the page reads the new plan. Closing the terminal doesn't stop a start.
+
+### The runs of the terminal UI
+
+From an environment's right-click menu: **Dry run**, **Check**, **Start (each change asked)** and **Remove all**. From the view's title and menus: **Add resource**, **Remove resource**, and **New project** in a folder without a map. They are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`):
+
+- **Questions** come as VS Code inputs:
+  - a choice is a pick with the default chosen;
+  - yes/no is a pick; for a destructive change, No comes first and is chosen;
+  - several choices are a multi-pick;
+  - text goes in an input box.
+- **Typed confirmations** (`delete prod`, a resource's name) are always typed, never filled in. The back button returns to the previous question, until the first change.
+- **Start (each change asked)** asks every question and every change, even with complete answers. That is `-Interactive`. The start with one typed confirmation is the plan page's.
+- **Output:** the log goes to the *LazyBicep runs* output, the current step shows as progress, and DNS records to add come in a page. The end is a message that names the exit code.
+- **Stop** (the status bar or the view's title) asks first, then stops the setup and what it started. What was already done stays.
+- **One run at a time:** a start, a run, Generate and Prepare answers share one lock. A plan page opened during a run waits for it.
+
+Settings: `lazybicep.powershell` (empty: `powershell` on Windows, `pwsh` elsewhere) and `lazybicep.validateOnSave`.
+
+Agents keep using the scripts. They prepare and check answers, but they never start (AI-Assisted Development Rules 4.9). A start in VS Code is always a person's click and typing.
 
 ## Identities and roles
 
@@ -492,6 +547,8 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Is a second Start safe? | Yes — idempotent; same answers change nothing |
 | A Start stops with exit 3 | The saved answers are incomplete (`-Validate -Environment <env>` lists them) or Azure or GitHub refused one (a name taken, a branch missing, a subscription you can't see): the Start names it |
 | A Start stops with exit 5 ("the plan changed") | Azure changed since the summary was read: read the new summary, then confirm it (new `-PlanHash`) |
+| The VS Code extension shows nothing | Open the folder that has `infra\` and trust it; check the *LazyBicep* output |
+| A run stops: "the project's kit ... speaks -Ui protocol ..." | The kit is newer than the extension: install the `.vsix` of the kit's version |
 | Need more detail on a script | `-Help` on any script, `?` in the UI, `infra/LAZYBICEP.md` |
 
 ## Cheat sheet
@@ -520,6 +577,7 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Take a container app offline | `az containerapp ingress disable -g <rg> -n <app>` (never turn its sign-in off) | — |
 | Regenerate bicep + workflows | `.\infra\generate.ps1` | automatic |
 | Help | `<script> -Help` | `?` |
+| VS Code extension | `code --install-extension lazybicep-<version>.vsix` (from the GitHub release) | — |
 
 Golden rules: change the map, never `main.bicep` or `# GENERATED` workflows; always dry run before Start; commit `infra\` and `.github\workflows` after every change.
 

@@ -3,3 +3,4 @@ dist/
 schemas/
 .vscode-test/
 *.vsix
+LICENSE

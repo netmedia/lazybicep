@@ -323,7 +323,9 @@
     "build": "npm run schemas && esbuild src/extension.ts --bundle --platform=node --format=cjs --main-fields=module,main --external:vscode --outfile=dist/extension.js --sourcemap",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:vscode": "npm run build && node test/integration/run.mjs"
+    "test:vscode": "npm run build && node test/integration/run.mjs",
+    "vscode:prepublish": "npm run build -- --minify && node scripts/copy-license.mjs",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/netmedia/lazybicep/blob/HEAD/vscode --baseImagesUrl https://github.com/netmedia/lazybicep/raw/HEAD/vscode"
   },
   "dependencies": {
     "jsonc-parser": "^3.3.1"
@@ -332,6 +334,7 @@
     "@types/node": "^20.0.0",
     "@types/vscode": "~1.90.0",
     "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.24.0",
     "typescript": "^5.6.0",
     "vitest": "^2.1.0"

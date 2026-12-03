@@ -60,6 +60,15 @@ What lazybicep does, with the same `azure-setup.ps1 -Ui` (`infra/UI-PROTOCOL.md`
 
 Settings: `lazybicep.powershell` (empty: `powershell` on Windows, `pwsh` elsewhere), `lazybicep.validateOnSave`.
 
+## Install
+
+Internal, not in the Marketplace: every LazyBicep release on GitHub carries `lazybicep-<version>.vsix`.
+
+```
+gh release download v0.4.0 --repo netmedia/lazybicep --pattern *.vsix
+code --install-extension lazybicep-0.4.0.vsix
+```
+
 ## Build and test
 
 ```
@@ -70,7 +79,11 @@ npm test               # unit tests (vitest): -Validate -Json, problem places, t
                        # the -Ui client against recorded runs (test/fixtures/ui-*.txt)
 npm run test:vscode    # in a real VS Code (@vscode/test-electron, downloaded to .vscode-test/)
 npm run build          # dist/extension.js and the schemas from ../infra
+npm run package        # lazybicep-<version>.vsix (vsce; minified, with ../LICENSE)
 ```
+
+CI (`.github/workflows/ci.yml`) runs all of it on every pull request; a tag `v<version>` (the version of
+`infra/kit.json` and `package.json`) attaches the `.vsix` to its release (`.github/workflows/release.yml`).
 
 `test:vscode` opens a temp project with this repository's kit, the demo's map and its test answers, with the fake
 `az` and `gh` of `tests/fakes` first on the PATH: validate, generate, a plan read, a dry run (no write in the
