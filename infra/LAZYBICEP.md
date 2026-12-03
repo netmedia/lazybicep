@@ -27,7 +27,7 @@ name alone), `lazybicep` in cmd, or a double-click in Explorer.
 | Path | What | Whose |
 |---|---|---|
 | `infra.map.json` | **The map**: every resource of an environment and how it is named, asked, deployed, sized, priced, connected, checked and removed | the project |
-| `infra.map.schema.json` | The map's JSON schema (editors: completion, hover help, its shape checked) | kit |
+| `infra.map.schema.json` | The map's JSON schema (editors: completion, hover help, its shape checked); the map names it first (`"$schema": "./infra.map.schema.json"`, written with the map) | kit |
 | `naming.json` | The naming rules: patterns, type and environment abbreviations, the prefix, length limits | the project |
 | `environments/<env>.json` | The answers of each environment (commit them; the workflows read them) | the project |
 | `main.bicep` | Every Azure resource of an environment: **generated** from the map, never edited | generated |

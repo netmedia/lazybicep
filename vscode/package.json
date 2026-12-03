@@ -11,6 +11,10 @@
   "engines": { "vscode": "^1.90.0" },
   "categories": ["Azure", "Other"],
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "LazyBicep runs the project's own PowerShell scripts (infra/)." },
+    "virtualWorkspaces": false
+  },
   "activationEvents": [
     "workspaceContains:infra/infra.map.json",
     "workspaceContains:infra/kit.json"
@@ -24,6 +28,7 @@
       { "command": "lazybicep.validate", "title": "Validate", "category": "LazyBicep", "icon": "$(check-all)" },
       { "command": "lazybicep.generate", "title": "Generate main.bicep and the workflows", "category": "LazyBicep", "icon": "$(gear)" },
       { "command": "lazybicep.prepareAnswers", "title": "Prepare answers of an environment", "category": "LazyBicep", "icon": "$(edit)" },
+      { "command": "lazybicep.showPlan", "title": "Show the plan of an environment", "category": "LazyBicep", "icon": "$(preview)" },
       { "command": "lazybicep.refresh", "title": "Refresh", "category": "LazyBicep", "icon": "$(refresh)" },
       { "command": "lazybicep.openResource", "title": "Open in the map", "category": "LazyBicep" }
     ],
@@ -40,12 +45,14 @@
         { "command": "lazybicep.refresh", "when": "view == lazybicep.project", "group": "navigation@3" }
       ],
       "view/item/context": [
-        { "command": "lazybicep.prepareAnswers", "when": "view == lazybicep.project && viewItem == environment", "group": "inline" }
+        { "command": "lazybicep.showPlan", "when": "view == lazybicep.project && viewItem == environment", "group": "inline@1" },
+        { "command": "lazybicep.prepareAnswers", "when": "view == lazybicep.project && viewItem == environment", "group": "inline@2" }
       ],
       "commandPalette": [
         { "command": "lazybicep.validate", "when": "lazybicep.active" },
         { "command": "lazybicep.generate", "when": "lazybicep.active" },
         { "command": "lazybicep.prepareAnswers", "when": "lazybicep.active" },
+        { "command": "lazybicep.showPlan", "when": "lazybicep.active" },
         { "command": "lazybicep.refresh", "when": "lazybicep.active" },
         { "command": "lazybicep.openResource", "when": "false" }
       ]

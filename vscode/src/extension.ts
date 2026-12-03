@@ -8,6 +8,7 @@ import { defaultShell, runKit } from './kit';
 import { KitError, Problem, ValidateResult, locate, parseValidateOutput, placeProblems } from './problems';
 import { envOfFile, isGenerated, readKitVersion, validateSupport } from './project';
 import { ValidateQueue } from './queue';
+import { PlanPanels } from './planView';
 import { ProjectTree } from './tree';
 
 const MAP = 'infra/infra.map.json';
@@ -15,6 +16,7 @@ const MAP = 'infra/infra.map.json';
 export interface Api {
   root: string;
   validate(full: boolean): Promise<ValidateResult | undefined>;
+  plans: PlanPanels;
   last(): ValidateResult | undefined;
   tree: ProjectTree;
 }
@@ -104,6 +106,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
   const queue = new ValidateQueue(runValidate);
   const validate = (full: boolean) => queue.request(full);
 
+  // The plan pages; after a start the answers and the problems are read again.
+  const plans = new PlanPanels(root, shell, output, (_code, next) => {
+    tree.refresh();
+    void validate(false);
+    if (next === 'problems') void vscode.commands.executeCommand('workbench.actions.view.problems');
+  });
+
   // On save of the map, an answers file, naming.json or the catalog: -Validate -NoBuild, debounced.
   let timer: NodeJS.Timeout | undefined;
   context.subscriptions.push(
@@ -189,6 +198,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
       tree.refresh();
       void validate(false);
     }),
+    vscode.commands.registerCommand('lazybicep.showPlan', async (item?: { env?: string }) => {
+      const env = item?.env ?? (await pickEnvironment(root, false));
+      if (!env || !(await saveAll())) return;
+      await plans.show(env);
+    }),
     vscode.commands.registerCommand('lazybicep.refresh', () => {
       tree.refresh();
       void validate(false);
@@ -207,7 +221,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
   if (vscode.workspace.getConfiguration('lazybicep').get<boolean>('validateOnSave', true) && fs.existsSync(path.join(root, MAP))) {
     void validate(false);
   }
-  return { root, validate, last: () => last, tree };
+  return { root, validate, plans, last: () => last, tree };
 }
 
 export function deactivate(): void {}
@@ -254,10 +268,17 @@ async function saveAll(): Promise<boolean> {
   return ok;
 }
 
-async function pickEnvironment(root: string): Promise<string | undefined> {
+async function pickEnvironment(root: string, allowNew = true): Promise<string | undefined> {
   const dir = path.join(root, 'infra', 'environments');
   const existing = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)) : [];
   const other = 'Another environment...';
+  if (!allowNew) {
+    if (!existing.length) {
+      void vscode.window.showWarningMessage('LazyBicep: no environment has answers yet: prepare them first.');
+      return undefined;
+    }
+    return vscode.window.showQuickPick(existing, { placeHolder: 'The environment whose plan to show' });
+  }
   const pick = await vscode.window.showQuickPick([...existing, other], { placeHolder: 'The environment whose answers to prepare' });
   if (pick !== other) return pick;
   return vscode.window.showInputBox({

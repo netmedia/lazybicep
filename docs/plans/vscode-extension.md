@@ -1,6 +1,6 @@
 # Plan: a VS Code extension for LazyBicep (later, after 0.3.1)
 
-Status: milestones A (kit prerequisites, PR #13) and B (the editor, `vscode/`) done; C-E next. Decided 03.12.2026: the full feature set in one release, an internal `.vsix`, the
+Status: milestones A (kit prerequisites, PR #13), B (the editor, PR #14) and C (plan and start) done; D-E next. Decided 03.12.2026: the full feature set in one release, an internal `.vsix`, the
 code in `vscode/` of this repository (versioned with the kit), built in a separate git worktree, after PR 2
 (0.3.1: `-Init -ImportBicep`, `-Project`, workflows per environment).
 
@@ -46,8 +46,9 @@ The kit's PowerShell is never rewritten in TypeScript.
 
 ## Milestone C: the plan and the start
 
-- From the review of B: the map gets `"$schema": "./infra.map.schema.json"` (written by the kit), so the editor
-  checks it with the project's own schema (its own kinds, its kit's version) rather than the extension's copy.
+- From the review of B (done): the map gets `"$schema": "./infra.map.schema.json"` (written by the kit), so the
+  editor checks it with the project's own schema (its own kinds, its kit's version) rather than the extension's
+  copy.
 
 - "Show plan" per environment: `-SummaryOnly -Json` in a webview (header, counts, steps, cost, the destructive
   part in red).

@@ -1,0 +1,9 @@
+{
+    "ok": false,
+    "code": 3,
+    "environment": "stag",
+    "missing": [
+        "infra/environments/stag.json: no answers yet (.\\infra\u0007zure-setup.ps1 -Answers -Environment stag)"
+    ],
+    "message": "The answers of stag are incomplete or unusable: nothing was changed. Answer them in infra/environments/stag.json (or run with -Interactive), then .\\infra\u0007zure-setup.ps1 -Validate."
+}

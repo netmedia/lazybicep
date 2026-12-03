@@ -1,0 +1,194 @@
+{
+    "environment":  "test",
+    "githubEnvironment":  "test",
+    "planHash":  "8cea935610d7",
+    "counts":  {
+                   "created":  21,
+                   "changed":  3,
+                   "deleted":  0,
+                   "irreversible":  0
+               },
+    "lines":  [
+                  {
+                      "text":  "Plan for test (test)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Plan:           8cea935610d7 (-PlanHash)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Subscription:   Contoso Demo (11111111-2222-3333-4444-555555555555)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Resource group: contoso-shop-resgr-test (new), region westeurope",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "What will happen",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Azure resources (infra/main.bicep)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   App Service plan: contoso-shop-appplan-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Shop API identity: contoso-shop-apiapp-ident-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Shop API: contoso-shop-apiapp-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Admin API identity: contoso-shop-adminapi-apiapp-ident-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Admin API: contoso-shop-adminapi-apiapp-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Web app: contoso-shop-statapp-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Log Analytics workspace: contoso-shop-logs-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Application Insights: contoso-shop-test-insights",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   SQL server: contoso-shop-sqlserv-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Shop database: contoso-shop-sqldb-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Service Bus: contoso-shop-sbus-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   Key Vault: contoso-shop-kv-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   role Azure Service Bus Data Sender for contoso-shop-apiapp-ident-test on contoso-shop-sbus-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   role Azure Service Bus Data Receiver for contoso-shop-adminapi-apiapp-ident-test on contoso-shop-sbus-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   role Key Vault Secrets User for contoso-shop-apiapp-ident-test on contoso-shop-kv-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    create   role Key Vault Secrets User for contoso-shop-adminapi-apiapp-ident-test on contoso-shop-kv-test",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  1. Azure resources",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Create the resource group contoso-shop-resgr-test in westeurope",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Database access",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Create the database user contoso-shop-apiapp-ident-test in contoso-shop-sqldb-test (db_datareader, db_datawriter, EXECUTE ON SCHEMA::dbo), once the app\u0027s identity exists",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Create the database user contoso-shop-adminapi-apiapp-ident-test in contoso-shop-sqldb-test (db_datareader, db_datawriter, EXECUTE ON SCHEMA::dbo), once the app\u0027s identity exists",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Budget",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Set the monthly budget of contoso-shop-resgr-test: 100, mails to dev@contoso.com at 80 % and 100 % and when the forecast passes it",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  2. GitHub -\u003e Azure trust (OIDC)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Create the app registration contoso-shop-deploy-test (GitHub Actions signs in as it; you its only owner)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Create the service principal of contoso-shop-deploy-test and trust GitHub Actions of contoso/shop, environment test (repo:contoso/shop:environment:test)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Let contoso-shop-deploy-test deploy to contoso-shop-apiapp-test (Website Contributor), once both exist",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    Let contoso-shop-deploy-test deploy to contoso-shop-adminapi-apiapp-test (Website Contributor), once both exist",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Open (done by a later step, by hand, or once the resources exist)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "    GitHub environment test not checked (no GitHub CLI)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Estimated monthly cost: 16,18 EUR (list prices, without VAT)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  Budget: 100 a month, mails to dev@contoso.com",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "Destructive (deleted, replaced, downgraded, removed or overwritten)",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "  nothing: no delete, replace, downgrade, removal or overwritten setting",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "",
+                      "danger":  false
+                  },
+                  {
+                      "text":  "You are about to change test: 21 created, 3 changed, 0 deleted or replaced - of these, 0 irreversible. Type `start test` to confirm.",
+                      "danger":  false
+                  }
+              ],
+    "question":  "You are about to change test: 21 created, 3 changed, 0 deleted or replaced - of these, 0 irreversible. Type `start test` to confirm.",
+    "confirm":  [
+                    "start test"
+                ],
+    "start":  ".\\infra\\azure-setup.ps1 -Start -Environment test -Confirm \u0027start test\u0027 -PlanHash 8cea935610d7"
+}
