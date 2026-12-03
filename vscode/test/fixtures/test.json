@@ -1,0 +1,43 @@
+{
+    "$schema":  "../answers.schema.json",
+    "subscriptionId":  "",
+    "location":  "westeurope",
+    "staticLocation":  "westeurope",
+    "prefix":  "contoso-shop",
+    "subs":  {
+                 "apiapp":  "",
+                 "adminapi":  "adminapi",
+                 "statapp":  ""
+             },
+    "repo":  "contoso/shop",
+    "branch":  "test",
+    "budget":  "",
+    "planSku":  "B1",
+    "webSku":  "Free",
+    "sqlServerAdmin":  "",
+    "shopDbSku":  "Basic",
+    "busSku":  "Basic",
+    "names":  {
+                  "resourceGroup":  "contoso-shop-resgr-test",
+                  "plan":  "contoso-shop-appplan-test",
+                  "apiIdentity":  "contoso-shop-apiapp-ident-test",
+                  "api":  "contoso-shop-apiapp-test",
+                  "adminApiIdentity":  "contoso-shop-adminapi-apiapp-ident-test",
+                  "adminApi":  "contoso-shop-adminapi-apiapp-test",
+                  "web":  "contoso-shop-statapp-test",
+                  "workspace":  "contoso-shop-logs-test",
+                  "insights":  "contoso-shop-test-insights",
+                  "sqlServer":  "contoso-shop-sqlserv-test",
+                  "shopDb":  "contoso-shop-sqldb-test",
+                  "bus":  "contoso-shop-sbus-test",
+                  "vault":  "contoso-shop-kv-test",
+                  "deployApp":  "contoso-shop-deploy-test"
+              },
+    "groups":  {
+                   "plan":  "",
+                   "workspace":  "",
+                   "insights":  "",
+                   "sqlServer":  "",
+                   "vault":  ""
+               }
+}

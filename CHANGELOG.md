@@ -18,6 +18,15 @@ milestone A).
 - **`-Validate -Json` `problems`**: each problem once more with its `file`, `path` (`names.api`,
   `resources[key=api]`) and `severity` (`error`, `warning`). The fields before it are unchanged.
 
+The extension, `vscode/` (milestone B, the editor; [vscode/README.md](vscode/README.md)):
+
+- The map and the answers get the kit's schemas (completion, hover help).
+- `-Validate -Json -NoBuild` on save: each problem on its line in the Problems panel.
+- The Project view: environments with their open answers, resources with their connections, the catalog.
+- Commands Validate, Generate, Prepare answers; the kit version in the status bar; a warning on editing a
+  generated file.
+- Tests: unit (vitest) and in a real VS Code (`@vscode/test-electron`), offline.
+
 ## 0.3.1
 
 The agent's other two inputs: a project's own Bicep template, and a project folder to open.
