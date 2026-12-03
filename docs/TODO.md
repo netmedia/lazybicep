@@ -95,7 +95,7 @@ These need an Azure sign-in and a real terminal; they were tested offline only (
 ### Later (0.4.0)
 
 - [ ] **A VS Code extension** (full release, internal `.vsix`): plan in
-      [plans/vscode-extension.md](plans/vscode-extension.md). Milestones A (kit prerequisites), B (the editor) and C (plan and start) done; D-E next.
+      [plans/vscode-extension.md](plans/vscode-extension.md). Milestones A-D done (kit prerequisites, the editor, plan and start, the interactive runs); E (delivery) next.
 
 ## Left out on purpose (later)
 

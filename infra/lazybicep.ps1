@@ -521,7 +521,12 @@ function Stop-Run {
 function Send-Answer([string]$Value, [string]$Shown) {
     $run = $script:run
     $q = [string]$run.Ask.question
-    try { $run.Proc.StandardInput.WriteLine($Value); $run.Proc.StandardInput.Flush() } catch { }
+    # UTF-8, as the setup reads it under -Ui (infra/UI-PROTOCOL.md): not the console's code page.
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Value + "`n")
+        $run.Proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $run.Proc.StandardInput.BaseStream.Flush()
+    } catch { }
     if ($Value -eq '<') { Add-Log 'answer' "  $($g.up) " $st.muted 'back to the previous question' $st.muted }
     else { Add-Log 'answer' '  ? ' $st.accent "$q  $($g.caret) $Shown" $st.text; [void]$run.Marks.Add($run.Log.Count) }
     $run.Ask = $null

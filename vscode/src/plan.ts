@@ -155,6 +155,44 @@ ${lines.length > 1 ? `<ul>${lines.map((l) => `<li>${escape(l)}</li>`).join('')}<
 </html>`;
 }
 
+// The DNS records to add at a domain's DNS host (a page without script).
+export function renderDnsHtml(
+  title: string,
+  records: { zone: string; type: string; relative: string; how: string; value: string; done: boolean }[],
+  cspSource: string,
+): string {
+  const zones = [...new Set(records.map((r) => r.zone))];
+  const tables = zones
+    .map((zone) => {
+      const rows = records
+        .filter((r) => r.zone === zone)
+        .map((r) => `<tr><td>${r.done ? '&#10003;' : ''}</td><td>${escape(r.type)}</td><td><code>${escape(r.relative)}</code></td><td>${escape(r.how)}</td><td><code>${escape(r.value)}</code></td></tr>`)
+        .join('\n');
+      return `<h2>At the DNS host of ${escape(zone)}, add:</h2>\n<table><tr><th></th><th>Type</th><th>Name</th><th>How</th><th>Value</th></tr>\n${rows}\n</table>`;
+    })
+    .join('\n');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline';">
+<title>DNS records</title>
+<style>
+  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 20px; }
+  h1 { font-size: 1.3em; font-weight: 600; margin: 16px 0 8px; }
+  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; }
+  table { border-collapse: collapse; }
+  th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--vscode-panel-border); }
+  code { font-family: var(--vscode-editor-font-family); user-select: all; }
+</style>
+</head>
+<body>
+<h1>${escape(title)}</h1>
+${tables}
+</body>
+</html>`;
+}
+
 // The plan page: the summary as the console shows it (destructive lines red), its counts, the question, and the
 // start button (the start itself asks for the typed confirmation). Only the page's own script runs (nonce).
 export function renderPlanHtml(plan: Plan, nonce: string, cspSource: string, busy = false): string {

@@ -428,6 +428,8 @@ function Show-Usage {
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8 # az and gh write UTF-8
+# -Ui: the answers come as UTF-8 lines on standard input (infra/UI-PROTOCOL.md), not in the console's code page.
+if ($Ui) { try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch { } }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $infra = $PSScriptRoot

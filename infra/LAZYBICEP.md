@@ -433,7 +433,8 @@ steps with their progress, the resources' states, the log, and the question at t
 choices, toggles for several, a text field with the default). **New project** when there is no map yet.
 
 It does none of the work: it runs `azure-setup.ps1 -Ui` (events as JSON lines out, answers in;
-`infra/UI-PROTOCOL.md`, version 1, announced by the first event `hello`), so both always behave the same. `-Keys` and `-Frames` drive it without a console for tests.
+`infra/UI-PROTOCOL.md`, version 1, announced by the first event `hello`; UTF-8 both ways), so both always behave
+the same. `-Keys` and `-Frames` drive it without a console for tests.
 
 **Prepared answers on Home**: each environment with saved answers shows `✓` (complete) or `N open`
 (`-Validate -NoBuild`, offline, in the background). A complete one's Start reads `start <env>`: one summary,

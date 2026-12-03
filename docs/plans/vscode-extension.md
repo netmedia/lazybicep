@@ -1,6 +1,6 @@
 # Plan: a VS Code extension for LazyBicep (later, after 0.3.1)
 
-Status: milestones A (kit prerequisites, PR #13), B (the editor, PR #14) and C (plan and start) done; D-E next. Decided 03.12.2026: the full feature set in one release, an internal `.vsix`, the
+Status: milestones A (kit prerequisites, PR #13), B (the editor, PR #14), C (plan and start, PR #15) and D (the interactive runs) done; E next. Decided 03.12.2026: the full feature set in one release, an internal `.vsix`, the
 code in `vscode/` of this repository (versioned with the kit), built in a separate git worktree, after PR 2
 (0.3.1: `-Init -ImportBicep`, `-Project`, workflows per environment).
 

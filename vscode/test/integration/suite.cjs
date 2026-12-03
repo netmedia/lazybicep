@@ -61,7 +61,8 @@ check('the tree: environments with their state, resources with connections, the 
 
 check('the commands are there', async () => {
   const all = await vscode.commands.getCommands(true);
-  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan']) assert.ok(all.includes(c), c);
+  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject'])
+    assert.ok(all.includes(c), c);
 });
 
 check('Generate: main.bicep and the workflows, marked as generated', async (ctx) => {
@@ -127,6 +128,55 @@ check('the read allow-list knows a write when it sees one', async () => {
 check('Show plan of an environment without answers: no plan, nothing written', async (ctx) => {
   assert.equal(await ctx.api.plans.show('stag'), undefined);
   assert.deepEqual(writes(), []);
+});
+
+check('Dry run of test (-Ui, saved answers: nothing asked): the protocol client to the summary; nothing written', async (ctx) => {
+  const r = await ctx.api.runner.run('DryRun', { env: 'test' });
+  assert.ok(r, 'not run');
+  assert.ok([0, 1].includes(r.code), `exit ${r.code}`);
+  assert.equal(r.stopped, false);
+  assert.equal(ctx.api.lock.holder, undefined, 'the lock was kept');
+  assert.deepEqual(writes(), []);
+});
+
+check('Add resource (-Ui): its questions in VS Code inputs, answered with their defaults; the map has it', async (ctx) => {
+  const fs = require('node:fs');
+  const mapFile = path.join(ctx.api.root, 'infra', 'infra.map.json');
+  const before = fs.readFileSync(mapFile, 'utf8');
+  let running = true;
+  // A person who takes every offered default: accept whatever input is open.
+  const accept = (async () => {
+    let n = 0;
+    while (running && n++ < 400) {
+      await new Promise((r) => setTimeout(r, 250));
+      await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+    }
+  })();
+  let r;
+  try {
+    r = await ctx.api.runner.run('AddResource', { extra: ['-Kind', 'storageQueue'] });
+  } finally {
+    running = false;
+    await accept;
+  }
+  try {
+    assert.ok(r, 'not run');
+    assert.equal(r.code, 0, `exit ${r.code}`);
+    const map = JSON.parse(fs.readFileSync(mapFile, 'utf8').replace(/^\uFEFF/, ''));
+    assert.ok(map.resources.some((x) => x.kind === 'storageQueue'), 'no storage queue in the map');
+    assert.equal(ctx.api.lock.holder, undefined, 'the lock was kept');
+  } finally {
+    fs.writeFileSync(mapFile, before);
+  }
+});
+
+check('one run at a time: a second run while one holds the lock is refused', async (ctx) => {
+  assert.ok(ctx.api.lock.take('a test run', 'test'));
+  try {
+    assert.equal(await ctx.api.runner.run('DryRun', { env: 'test' }), undefined);
+  } finally {
+    ctx.api.lock.release();
+  }
 });
 
 exports.run = async function () {

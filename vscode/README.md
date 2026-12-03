@@ -38,6 +38,26 @@ A front end to a project's LazyBicep kit (`infra/`), as `lazybicep` is: all the 
 - Agents never start (AI-Assisted Development Rules 4.9): a start is a person's click and typing. The extension
   doesn't run in an untrusted workspace.
 
+### The interactive runs (milestone D)
+
+What lazybicep does, with the same `azure-setup.ps1 -Ui` (`infra/UI-PROTOCOL.md`):
+
+- **An environment** (its right-click menu in the Project view, or the command): Dry run, Check (saved answers,
+  no questions), Start (each change asked: `-Interactive`, so every question and every change is asked even when
+  the saved answers are complete; the start with one typed confirmation is Show plan's), Remove all.
+- **The map:** Add resource (the view's title, or a catalog kind's +), Remove resource (a resource's right-click
+  menu), New project (when there is no map: the view offers it; ask, from a Bicep template, from a spec).
+- **The questions** come as VS Code inputs: a choice as a pick (the default chosen), yes/no as a pick (a
+  destructive change: No first and chosen), several as a multi-pick, text in an input box. Typed confirmations
+  (`delete prod`, a resource's name) are typed, never filled in. The back button goes to the previous question
+  (before the first change); the earlier answer is offered again.
+- **What happens** goes to the "LazyBicep runs" output; the current step is the progress; DNS records to add come
+  in a page; the end is a message by its exit code. Stop (the status bar, the view's title, the notification's
+  Cancel, or closing a question) asks first, then stops the setup and what it started; what was done stays.
+- **One run at a time**: a plan's start, these runs, Generate and Prepare answers share one lock; a plan page
+  opened during a run waits for it.
+- Answers go to the setup as UTF-8 (`infra/UI-PROTOCOL.md`): any character can be typed.
+
 Settings: `lazybicep.powershell` (empty: `powershell` on Windows, `pwsh` elsewhere), `lazybicep.validateOnSave`.
 
 ## Build and test
@@ -46,12 +66,13 @@ Settings: `lazybicep.powershell` (empty: `powershell` on Windows, `pwsh` elsewhe
 cd vscode
 npm install
 npm run typecheck
-npm test               # unit tests (vitest): -Validate -Json, problem places, the map, the plan and the start
+npm test               # unit tests (vitest): -Validate -Json, problem places, the map, the plan and the start,
+                       # the -Ui client against recorded runs (test/fixtures/ui-*.txt)
 npm run test:vscode    # in a real VS Code (@vscode/test-electron, downloaded to .vscode-test/)
 npm run build          # dist/extension.js and the schemas from ../infra
 ```
 
 `test:vscode` opens a temp project with this repository's kit, the demo's map and its test answers, with the fake
-`az` and `gh` of `tests/fakes` first on the PATH: validate, generate, a plan read (no write in the fakes' log).
-It never starts. To try it by hand: open `vscode/` in VS Code and press F5 with a
+`az` and `gh` of `tests/fakes` first on the PATH: validate, generate, a plan read, a dry run (no write in the
+fakes' log), an Add resource answered with its defaults. It never starts. To try it by hand: open `vscode/` in VS Code and press F5 with a
 LazyBicep project as the workspace.

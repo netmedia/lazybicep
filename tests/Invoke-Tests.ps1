@@ -50,7 +50,7 @@ function Test-That([string]$Name, [scriptblock]$Check) {
     } catch { [void]$script:failures.Add("$Name`: $($_.Exception.Message)"); Write-Host "  FAIL $Name - $($_.Exception.Message)" -ForegroundColor Red }
 }
 # One run of the kit in $Dir: stdin redirected (the text given, then its end), stdout and stderr captured.
-function Invoke-Kit([string]$Dir, [string[]]$Arguments, [string]$Stdin = '', [string]$Script = 'infra\azure-setup.ps1') {
+function Invoke-Kit([string]$Dir, [string[]]$Arguments, [string]$Stdin = '', [string]$Script = 'infra\azure-setup.ps1', [switch]$Utf8Stdin) {
     if (Test-Path $log) { Remove-Item $log }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $Shell
@@ -64,7 +64,12 @@ function Invoke-Kit([string]$Dir, [string[]]$Arguments, [string]$Stdin = '', [st
     $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
     $p = [Diagnostics.Process]::Start($psi)
     $errTask = $p.StandardError.ReadToEndAsync()
-    if ($Stdin) { $p.StandardInput.Write($Stdin) }
+    if ($Stdin -and $Utf8Stdin) {
+        # As a -Ui client writes: UTF-8 bytes, whatever this console's code page is.
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Stdin)
+        $p.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $p.StandardInput.BaseStream.Flush()
+    } elseif ($Stdin) { $p.StandardInput.Write($Stdin) }
     $p.StandardInput.Close()
     $out = $p.StandardOutput.ReadToEnd()
     $p.WaitForExit()
@@ -526,6 +531,21 @@ Test-That 'infra.map.schema.json: its kinds are the catalog''s' {
     $inSchema = @($schema.'$defs'.resource.properties.kind.enum | Sort-Object)
     $inCatalog = @(Get-ChildItem (Join-Path $repo 'infra\catalog') -Filter '*.json' | Where-Object { $_.Name -ne 'roles.json' } | ForEach-Object { (Read-JsonFile $_.FullName).kind } | Where-Object { $_ } | Sort-Object)
     if (($inSchema -join ',') -ne ($inCatalog -join ',')) { return "schema: $($inSchema -join ','); catalog: $($inCatalog -join ',')" }
+}
+Test-That '-Ui: an answer is read as UTF-8 (a title with C and z carons reaches the map as it was typed)' {
+    $mapPath = Join-Path $shop 'infra\infra.map.json'
+    $before = [IO.File]::ReadAllText($mapPath)
+    try {
+        $title = "$([char]0x010C)ajnik $([char]0x017E)uti" # with a C caron and a z caron
+        $r = Invoke-Kit $shop @('-Ui', '-AddResource', '-Kind', 'storageQueue') ("$title`n" + ("`n" * 15)) -Utf8Stdin
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $added = @((Read-JsonFile $mapPath).resources | Where-Object { $_.kind -eq 'storageQueue' })
+        if (-not $added.Count) { return 'no storage queue added' }
+        if ([string]$added[0].title -cne $title) { return "title: $($added[0].title) (expected $title)" }
+    } finally {
+        [IO.File]::WriteAllText($mapPath, $before, $utf8)
+        Update-Generated
+    }
 }
 Test-That 'infra.map.json names its schema first (an editor uses the project''s own)' {
     $first = (Get-Content (Join-Path $shop 'infra\infra.map.json') -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | Select-Object -First 1
