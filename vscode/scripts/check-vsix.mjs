@@ -13,10 +13,11 @@ const vsix = join(root, 'lazybicep.vsix');
 const out = mkdtempSync(join(tmpdir(), 'lazybicep-vsix-'));
 const problems = [];
 try {
-  // A .vsix is a zip: PowerShell's Expand-Archive (it wants .zip), unzip elsewhere.
+  // A .vsix is a zip: .NET's ZipFile on Windows, unzip elsewhere. Not Expand-Archive: started from PowerShell 7 (CI),
+  // Windows PowerShell inherits its module path, loads 7's Archive module and fails.
   const zip = join(out, 'lazybicep.zip');
   copyFileSync(vsix, zip);
-  if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${out}'`]);
+  if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${zip}', '${out}')`], { stdio: ['ignore', 'inherit', 'inherit'] });
   else execFileSync('unzip', ['-q', zip, '-d', out]);
   const ext = join(out, 'extension');
   const pkg = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
