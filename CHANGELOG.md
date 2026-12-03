@@ -4,7 +4,7 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## 0.4.1 (in progress on `develop`)
+## 0.4.1 (2026-12-04; VS Code adds LazyBicep to a project)
 
 - **VS Code: Add LazyBicep to this project.** The extension carries the kit of its version (`initintoproject.ps1`
   and `infra/`). In a folder without LazyBicep its view offers to add it (the LazyBicep icon shows in every
