@@ -27,6 +27,7 @@ name alone), `lazybicep` in cmd, or a double-click in Explorer.
 | Path | What | Whose |
 |---|---|---|
 | `infra.map.json` | **The map**: every resource of an environment and how it is named, asked, deployed, sized, priced, connected, checked and removed | the project |
+| `infra.map.schema.json` | The map's JSON schema (editors: completion, hover help, its shape checked) | kit |
 | `naming.json` | The naming rules: patterns, type and environment abbreviations, the prefix, length limits | the project |
 | `environments/<env>.json` | The answers of each environment (commit them; the workflows read them) | the project |
 | `main.bicep` | Every Azure resource of an environment: **generated** from the map, never edited | generated |
@@ -41,6 +42,7 @@ name alone), `lazybicep` in cmd, or a double-click in Explorer.
 | `catalog/` | The kinds of resources: `<kind>.bicep` (its part of `main.bicep`), `<kind>.json` (what adding it writes into the map), `roles.json` | kit |
 | `modules/` | Bicep modules the catalog uses (a Key Vault's secrets and roles, a database in its server's group) | kit |
 | `route.ps1` | Which environment a workflow run deploys to (from the pushed branch) | kit |
+| `UI-PROTOCOL.md` | How a front end (lazybicep, the VS Code extension) drives the setup: `-Ui` events and answers, exit codes, the JSON modes | kit |
 | `kit.json` | The kit's version and its files | kit |
 
 ## A new project
@@ -360,7 +362,9 @@ The agent's "done" check, offline:
 Without `-Environment` it checks every environment with answers (`-All`); none at all is open too. `-Validate`
 can't see what only Azure or GitHub knows (a name taken, a branch missing): a start stops on those with exit 3
 before its confirmation. Exit 0 complete, 3 with the list. `-Json`:
-`{ ok, code, map: [...], environments: { <env>: { complete, missing: [...], warnings: [...] } } }`. `-NoBuild`
+`{ ok, code, map: [...], environments: { <env>: { complete, missing: [...], warnings: [...] } }, problems: [...] }`;
+`problems` has each of them once with its `file`, `path` (`names.api`, `resources[key=api]`) and `severity`, so an
+editor shows it on its line (`infra/UI-PROTOCOL.md`). `-NoBuild`
 leaves out `generate.ps1 -Check` and the Bicep CLI: the map and the answers only, in a second (lazybicep's Home
 uses it).
 
@@ -428,8 +432,8 @@ domains, GitHub, live checks and steps; `a` adds a resource, `x` removes the sel
 steps with their progress, the resources' states, the log, and the question at the bottom (chips for
 choices, toggles for several, a text field with the default). **New project** when there is no map yet.
 
-It does none of the work: it runs `azure-setup.ps1 -Ui` (events as JSON lines out, answers in), so both
-always behave the same. `-Keys` and `-Frames` drive it without a console for tests.
+It does none of the work: it runs `azure-setup.ps1 -Ui` (events as JSON lines out, answers in;
+`infra/UI-PROTOCOL.md`, version 1, announced by the first event `hello`), so both always behave the same. `-Keys` and `-Frames` drive it without a console for tests.
 
 **Prepared answers on Home**: each environment with saved answers shows `✓` (complete) or `N open`
 (`-Validate -NoBuild`, offline, in the background). A complete one's Start reads `start <env>`: one summary,

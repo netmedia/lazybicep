@@ -483,6 +483,10 @@ $script:secrets = @{}
 
 # With -Ui every line is an event for infra/lazybicep.ps1.
 function Send($Event) { [Console]::Out.WriteLine('@@ui ' + (ConvertTo-Json -InputObject $Event -Depth 10 -Compress)) }
+# The -Ui protocol's version (infra/UI-PROTOCOL.md): a client refuses a version it doesn't know. Raised only when
+# an event or an answer changes in a way an older client would misread; new events and fields don't raise it.
+$uiProtocol = 1
+if ($script:ui) { Send ([ordered]@{ t = 'hello'; protocol = $uiProtocol; kit = [string]$kitVersion }) }
 # -Json: nothing but the JSON at the end goes out ($script:quiet).
 $script:quiet = [bool]$Json
 function Say([string]$Text, [string]$Color) {
@@ -4723,6 +4727,24 @@ function Invoke-Validate {
     return (Write-AnswerReport $report $mapProblems 'validate')
 }
 
+# A problem of -Validate -Json with where it is: the file, and the path in it when the text starts with one
+# (an answer: names.api, subscriptionId; a resource of the map: resources[key=api]).
+function ConvertTo-Problem([string]$Text, [string]$Env, [string]$Severity) {
+    $file = 'infra/infra.map.json'
+    $path = ''
+    $message = $Text
+    if ($Env) {
+        $file = "infra/environments/$Env.json"
+        if ($Text -match '^([A-Za-z$][A-Za-z0-9_$.\[\]-]*): (.+)$') { $path = $Matches[1]; $message = $Matches[2] }
+    } elseif ($Text -match '^infra/([^\s:]+?)(:| )') {
+        $f = $Matches[1]
+        if ($f -ne 'generate.ps1') { $file = "infra/$f" }
+    } elseif ($Text -match '^([a-z][A-Za-z0-9]*): (.+)$' -and $map -and (Get-Def $Matches[1])) {
+        $path = "resources[key=$($Matches[1])]"; $message = $Matches[2]
+    } elseif ($Text -match '^key ([a-z][A-Za-z0-9]*) ') { $path = "resources[key=$($Matches[1])]" }
+    elseif ($Text -match '^no environment has answers') { $file = 'infra/environments' }
+    return [ordered]@{ severity = $Severity; env = $Env; file = $file; path = $path; message = $message; text = $Text }
+}
 # What -Validate and -Answers found: a list (or -Json), exit 0 when nothing is open, else 3.
 function Write-AnswerReport($Report, [string[]]$MapProblems, [string]$What) {
     $open = @($MapProblems | Where-Object { $_ }).Count
@@ -4732,7 +4754,14 @@ function Write-AnswerReport($Report, [string[]]$MapProblems, [string]$What) {
     if ($Json) {
         $envs = [ordered]@{}
         foreach ($k in @($Report.Keys)) { $envs[$k] = [ordered]@{ complete = -not @($Report[$k].Missing).Count; missing = @($Report[$k].Missing); warnings = @($Report[$k].Warnings) } }
-        [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ ok = -not $open; code = $code; map = @($MapProblems | Where-Object { $_ }); environments = $envs }) -Depth 6))
+        # The same, each with its file and path (an editor shows them on their lines).
+        $problems = @()
+        foreach ($p in @($MapProblems | Where-Object { $_ })) { $problems += , (ConvertTo-Problem $p '' 'error') }
+        foreach ($k in @($Report.Keys)) {
+            foreach ($p in @($Report[$k].Missing | Where-Object { $_ })) { $problems += , (ConvertTo-Problem $p $k 'error') }
+            foreach ($p in @($Report[$k].Warnings | Where-Object { $_ })) { $problems += , (ConvertTo-Problem $p $k 'warning') }
+        }
+        [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ ok = -not $open; code = $code; map = @($MapProblems | Where-Object { $_ }); environments = $envs; problems = $problems }) -Depth 6))
         return $code
     }
     if ($What -eq 'validate') {

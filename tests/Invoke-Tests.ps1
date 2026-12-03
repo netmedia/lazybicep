@@ -497,6 +497,46 @@ Test-That '-Init -ImportBicep with infra/original/ there: stops, nothing written
     if (($r.Out + $r.Err) -notmatch 'infra/original/ is there already') { return "no reason: $($r.Out) $($r.Err)" }
 }
 
+Write-Host 'For editors: the protocol, problems with their place, the map''s schema' -ForegroundColor Cyan
+Test-That '-Ui: hello first, with the protocol version and the kit''s version' {
+    $r = Invoke-Kit $shop @('-Ui', '-DryRun', '-Environment', 'test')
+    $first = @($r.Out -split "`r?`n" | Where-Object { $_.StartsWith('@@ui ') }) | Select-Object -First 1
+    if (-not $first) { return "no @@ui event: $($r.Out)" }
+    $e = $first.Substring(5) | ConvertFrom-Json
+    $kit = (Read-JsonFile (Join-Path $repo 'infra\kit.json')).version
+    if ($e.t -ne 'hello' -or $e.protocol -ne 1 -or $e.kit -ne $kit) { return "first event: $first" }
+    if ((Get-Writes $r.Calls).Count) { return "writes: $((Get-Writes $r.Calls) -join ' | ')" }
+}
+Test-That '-Validate -Json: each problem with its file, path and severity' {
+    $r = Invoke-Kit $shop @('-Answers', '-Environment', 'stag', '-Json')
+    try {
+        $j = Get-OutJson $r.Out
+        $p = @($j.problems | Where-Object { $_.path -eq 'subscriptionId' }) | Select-Object -First 1
+        if (-not $p) { return "no problem at subscriptionId: $($r.Out)" }
+        if ($p.file -ne 'infra/environments/stag.json' -or $p.severity -ne 'error' -or $p.env -ne 'stag' -or -not $p.message) { return "problem: $($p | ConvertTo-Json -Compress)" }
+        if (@($j.problems | Where-Object { $_.severity -eq 'error' }).Count -ne @($j.environments.stag.missing).Count) { return 'problems and missing differ' }
+    } finally {
+        Remove-Item (Join-Path $shop 'infra\environments\stag.json') -ErrorAction SilentlyContinue
+        Update-Generated
+    }
+}
+$mapSchemaFile = Join-Path $repo 'infra\infra.map.schema.json'
+Test-That 'infra.map.schema.json: its kinds are the catalog''s' {
+    $schema = Read-JsonFile $mapSchemaFile
+    $inSchema = @($schema.'$defs'.resource.properties.kind.enum | Sort-Object)
+    $inCatalog = @(Get-ChildItem (Join-Path $repo 'infra\catalog') -Filter '*.json' | Where-Object { $_.Name -ne 'roles.json' } | ForEach-Object { (Read-JsonFile $_.FullName).kind } | Where-Object { $_ } | Sort-Object)
+    if (($inSchema -join ',') -ne ($inCatalog -join ',')) { return "schema: $($inSchema -join ','); catalog: $($inCatalog -join ',')" }
+}
+Test-That 'infra.map.schema.json: the demo''s map and an imported map are valid (PowerShell 7 Test-Json)' {
+    $pwsh = Get-Command pwsh -ErrorAction SilentlyContinue
+    if (-not $pwsh) { Write-Host '       (pwsh not installed: skipped)' -ForegroundColor DarkGray; return }
+    foreach ($m in @((Join-Path $shop 'infra\infra.map.json'), (Join-Path $bicepProject 'infra\infra.map.json'))) {
+        $check = "try { [void](Test-Json -Json (Get-Content -Raw '$m') -Schema (Get-Content -Raw '$mapSchemaFile') -ErrorAction Stop); 'valid' } catch { `$_.Exception.Message }"
+        $out = (& $pwsh.Source -NoProfile -Command $check) -join ' '
+        if ($out -ne 'valid') { return "$m`: $out" }
+    }
+}
+
 # -------------------------------------------------------------------------------------------------------------
 Write-Host ''
 if (-not $Keep) { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue } else { Write-Host "kept: $work" }
