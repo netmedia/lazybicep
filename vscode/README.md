@@ -80,6 +80,7 @@ npm test               # unit tests (vitest): -Validate -Json, problem places, t
 npm run test:vscode    # in a real VS Code (@vscode/test-electron, downloaded to .vscode-test/)
 npm run build          # dist/extension.js and the schemas from ../infra
 npm run package        # lazybicep-<version>.vsix (vsce; minified, with ../LICENSE)
+npm run screenshots    # the developer guide's docs/images/vscode-*.png (the demo in a real VS Code, offline)
 ```
 
 CI (`.github/workflows/ci.yml`) runs all of it on every pull request; a tag `v<version>` (the version of

@@ -4,7 +4,17 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## 0.4.0 (in progress on `develop`; with the VS Code extension)
+## Unreleased
+
+- **The developer guide's VS Code section in detail**, with screenshots (`docs/images/vscode-*.png`): the window, the
+  Project view, the editor's help and problems, every command with what it runs, the plan page and its exit codes,
+  the runs' questions, Stop and the end, the settings.
+- **`npm run screenshots`** in `vscode/`: the screenshots from the Contoso Shop demo in a real VS Code, offline (the
+  fake `az` and `gh`), captured through Electron's debugging port; it never starts.
+- **Fix:** the warning on editing a generated file (`main.bicep`, a `# GENERATED` workflow) now comes with the first
+  edit, not the second (VS Code reports a clean document's first edit before it is dirty).
+
+## 0.4.0 (2026-12-03; with the VS Code extension)
 
 What an editor needs from the kit (plan: [docs/plans/vscode-extension.md](docs/plans/vscode-extension.md),
 milestone A).

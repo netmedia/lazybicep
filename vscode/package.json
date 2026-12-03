@@ -325,7 +325,8 @@
     "test": "vitest run",
     "test:vscode": "npm run build && node test/integration/run.mjs",
     "vscode:prepublish": "npm run build -- --minify && node scripts/copy-license.mjs",
-    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/netmedia/lazybicep/blob/HEAD/vscode --baseImagesUrl https://github.com/netmedia/lazybicep/raw/HEAD/vscode"
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/netmedia/lazybicep/blob/HEAD/vscode --baseImagesUrl https://github.com/netmedia/lazybicep/raw/HEAD/vscode",
+    "screenshots": "npm run build && node test/screenshots/run.mjs"
   },
   "dependencies": {
     "jsonc-parser": "^3.3.1"
