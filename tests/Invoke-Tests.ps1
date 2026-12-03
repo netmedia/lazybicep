@@ -527,6 +527,10 @@ Test-That 'infra.map.schema.json: its kinds are the catalog''s' {
     $inCatalog = @(Get-ChildItem (Join-Path $repo 'infra\catalog') -Filter '*.json' | Where-Object { $_.Name -ne 'roles.json' } | ForEach-Object { (Read-JsonFile $_.FullName).kind } | Where-Object { $_ } | Sort-Object)
     if (($inSchema -join ',') -ne ($inCatalog -join ',')) { return "schema: $($inSchema -join ','); catalog: $($inCatalog -join ',')" }
 }
+Test-That 'infra.map.json names its schema first (an editor uses the project''s own)' {
+    $first = (Get-Content (Join-Path $shop 'infra\infra.map.json') -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | Select-Object -First 1
+    if ($first.Name -ne '$schema' -or $first.Value -ne './infra.map.schema.json') { return "first: $($first.Name) = $($first.Value)" }
+}
 Test-That 'infra.map.schema.json: the demo''s map and an imported map are valid (PowerShell 7 Test-Json)' {
     $pwsh = Get-Command pwsh -ErrorAction SilentlyContinue
     if (-not $pwsh) { Write-Host '       (pwsh not installed: skipped)' -ForegroundColor DarkGray; return }

@@ -3355,7 +3355,13 @@ function Reset-MapState {
 
 function Save-Map {
     $script:canGoBack = $false # files are written from here on
-    Write-JsonFile (Join-Path $infra 'infra.map.json') $map
+    # The map names its schema (a kit file next to it): an editor checks it with the project's own kinds.
+    if (-not $map.PSObject.Properties['$schema']) {
+        $withSchema = [ordered]@{ '$schema' = './infra.map.schema.json' }
+        foreach ($p in $map.PSObject.Properties) { $withSchema[$p.Name] = $p.Value }
+        $script:map = [pscustomobject]$withSchema
+    }
+    Write-JsonFile (Join-Path $infra 'infra.map.json') $script:map
     Ok 'infra/infra.map.json written'
     if ($script:namingChanged) { Write-JsonFile (Join-Path $infra 'naming.json') $naming; Ok 'infra/naming.json written' }
     Head 'Generate'

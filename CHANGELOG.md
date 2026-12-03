@@ -17,6 +17,8 @@ milestone A).
   refuses a protocol it doesn't know; lazybicep ignores it.
 - **`-Validate -Json` `problems`**: each problem once more with its `file`, `path` (`names.api`,
   `resources[key=api]`) and `severity` (`error`, `warning`). The fields before it are unchanged.
+- **The map names its schema**: `"$schema": "./infra.map.schema.json"` first in `infra.map.json`, written with the
+  map (`-Init`, `-AddResource`, `-RemoveResource`), so an editor checks it with the project's own kinds.
 
 The extension, `vscode/` (milestone B, the editor; [vscode/README.md](vscode/README.md)):
 
@@ -26,6 +28,17 @@ The extension, `vscode/` (milestone B, the editor; [vscode/README.md](vscode/REA
 - Commands Validate, Generate, Prepare answers; the kit version in the status bar; a warning on editing a
   generated file.
 - Tests: unit (vitest) and in a real VS Code (`@vscode/test-electron`), offline.
+
+Milestone C, the plan and the start:
+
+- **Show plan** of an environment (the view's environments, or the command): `-SummaryOnly -Json` in a page: the
+  summary as the console shows it, the destructive part in red, the counts, the question. Open answers: what is
+  missing, with a link to them.
+- **Start this plan**: the page's button, then each confirmation typed exactly (`start <env>`; production also
+  its name), then `-Start -Confirm <typed> -PlanHash <the plan shown>` in a terminal, so exactly that plan runs.
+  Exit codes as messages: 3 open answers (the Problems panel), 4 not confirmed, 5 the plan changed (the page
+  reads the new one).
+- Not in an untrusted workspace (the kit's scripts run).
 
 ## 0.3.1
 
