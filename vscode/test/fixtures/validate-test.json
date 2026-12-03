@@ -1,0 +1,42 @@
+{
+  "ok": false,
+  "code": 3,
+  "map": [],
+  "environments": {
+    "test": {
+      "complete": false,
+      "missing": [
+        "subscriptionId: the subscription id (a GUID)",
+        "sqlServerAdmin: User|<sign-in name>|<object id> or Group|<name>|<object id> (az ad user show --id <name> --query id)",
+        "budget: a whole amount (e.g. 150), or '-' for none"
+      ],
+      "warnings": []
+    }
+  },
+  "problems": [
+    {
+      "severity": "error",
+      "env": "test",
+      "file": "infra/environments/test.json",
+      "path": "subscriptionId",
+      "message": "the subscription id (a GUID)",
+      "text": "subscriptionId: the subscription id (a GUID)"
+    },
+    {
+      "severity": "error",
+      "env": "test",
+      "file": "infra/environments/test.json",
+      "path": "sqlServerAdmin",
+      "message": "User|<sign-in name>|<object id> or Group|<name>|<object id> (az ad user show --id <name> --query id)",
+      "text": "sqlServerAdmin: User|<sign-in name>|<object id> or Group|<name>|<object id> (az ad user show --id <name> --query id)"
+    },
+    {
+      "severity": "error",
+      "env": "test",
+      "file": "infra/environments/test.json",
+      "path": "budget",
+      "message": "a whole amount (e.g. 150), or '-' for none",
+      "text": "budget: a whole amount (e.g. 150), or '-' for none"
+    }
+  ]
+}

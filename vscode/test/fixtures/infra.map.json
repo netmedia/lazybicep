@@ -1,0 +1,482 @@
+{
+  "$comment": "The map of this infrastructure (infra/README.md, 'The map'): every resource of one environment, and how it is named, asked, deployed, sized, priced, connected, checked and removed. infra/azure-setup.ps1 runs from it (-AddResource / -RemoveResource change it), infra/lazybicep.ps1 shows it, infra/generate.ps1 makes infra/main.bicep from it (never edit that).",
+  "project": {
+    "name": "Contoso Shop",
+    "description": "The shop API, its admin API and web app, with SQL, Service Bus and Key Vault",
+    "setup": "azure-setup.ps1",
+    "template": "main.bicep",
+    "managedByTag": "infra/main.bicep",
+    "deploymentName": "shop-{env}",
+    "subscriptionMatch": ""
+  },
+
+  "regions": { "default": "westeurope", "staticWebApp": ["westeurope", "eastus2", "centralus", "westus2", "eastasia"] },
+
+  "providers": [
+    "Microsoft.Web",
+    "Microsoft.ManagedIdentity",
+    "Microsoft.OperationalInsights",
+    "Microsoft.Insights",
+    "Microsoft.Sql",
+    "Microsoft.ServiceBus",
+    "Microsoft.KeyVault"
+  ],
+
+  "costExtras": ["Custom domains, certificates, managed identities, app registration"],
+
+  "resources": [
+    {
+      "key": "resourceGroup",
+      "title": "Resource group",
+      "label": "Resource group",
+      "type": "resgr",
+      "armType": "Microsoft.Resources/resourceGroups",
+      "ask": "group",
+      "kind": "resourceGroup",
+      "role": "Everything of the environment lives here, unless a shared resource is picked from another group"
+    },
+    {
+      "key": "plan",
+      "title": "App Service plan",
+      "label": "App Service plan",
+      "type": "appplan",
+      "armType": "Microsoft.Web/serverfarms",
+      "ask": "shared",
+      "check": "linuxPlanInRegion",
+      "param": "planName",
+      "groupParam": "planGroup",
+      "kind": "appServicePlan",
+      "role": "Linux plan the apps run on",
+      "size": {
+        "answer": "planSku",
+        "param": "planSku",
+        "label": "Size of App Service plan",
+        "options": ["B1", "B2", "P0v3", "P1v3"],
+        "default": "B1",
+        "readCurrent": true
+      },
+      "cost": {
+        "kind": "appServicePlan",
+        "order": 1,
+        "label": "App Service plan {name} ({size}, Linux, always on)",
+        "sharedLabel": "App Service plan {name} (shared from {group})"
+      }
+    },
+    {
+      "key": "apiIdentity",
+      "title": "Shop API identity",
+      "label": "Shop API identity (user-assigned managed identity)",
+      "type": "ident",
+      "target": "apiapp",
+      "armType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "ask": "own",
+      "apiVersion": "2023-01-31",
+      "param": "apiIdentityName",
+      "kind": "appIdentity",
+      "owner": "api",
+      "role": "The managed identity api signs in to Azure with (only it)"
+    },
+    {
+      "key": "api",
+      "title": "Shop API",
+      "label": "Shop API (<name>.azurewebsites.net)",
+      "type": "apiapp",
+      "target": "apiapp",
+      "targetLabel": "Shop API",
+      "armType": "Microsoft.Web/sites",
+      "ask": "own",
+      "free": "nameAvailable",
+      "apiVersion": "2024-04-01",
+      "param": "apiName",
+      "kind": "appService",
+      "identity": "apiIdentity",
+      "runtime": "DOTNETCORE|10.0",
+      "healthCheckPath": "/healthz",
+      "role": "Shop API on App Service Linux: its own user-assigned managed identity, no FTP or basic-auth publishing",
+      "appSettings": [
+        { "name": "ASPNETCORE_ENVIRONMENT", "value": "{envName}" },
+        { "name": "AZURE_CLIENT_ID", "value": "{apiIdentity.clientId}" },
+        { "name": "APPLICATIONINSIGHTS_CONNECTION_STRING", "value": "{insights.connectionString}" },
+        {
+          "name": "ConnectionStrings__ShopDb",
+          "value": "Server=tcp:{sqlServer.host},1433;Database={shopDb.name};Authentication=Active Directory Default;User Id={apiIdentity.clientId};Encrypt=True;"
+        },
+        { "name": "ServiceBus__Bus__FullyQualifiedNamespace", "value": "{bus.host}" }
+      ],
+      "deploy": {
+        "workflow": "api.yml",
+        "name": "Shop API",
+        "source": "src/Api",
+        "project": "src/Api",
+        "dotnet": "10.0.x"
+      }
+    },
+    {
+      "key": "adminApiIdentity",
+      "title": "Admin API identity",
+      "label": "Admin API identity (user-assigned managed identity)",
+      "type": "ident",
+      "target": "adminapi",
+      "armType": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "ask": "own",
+      "apiVersion": "2023-01-31",
+      "param": "adminApiIdentityName",
+      "kind": "appIdentity",
+      "owner": "adminApi",
+      "role": "The managed identity adminApi signs in to Azure with (only it)"
+    },
+    {
+      "key": "adminApi",
+      "title": "Admin API",
+      "label": "Admin API (<name>.azurewebsites.net)",
+      "type": "apiapp",
+      "target": "adminapi",
+      "targetLabel": "Admin API",
+      "armType": "Microsoft.Web/sites",
+      "ask": "own",
+      "free": "nameAvailable",
+      "apiVersion": "2024-04-01",
+      "param": "adminApiName",
+      "kind": "appService",
+      "identity": "adminApiIdentity",
+      "runtime": "DOTNETCORE|10.0",
+      "healthCheckPath": "/healthz",
+      "role": "Admin API on App Service Linux: its own user-assigned managed identity, no FTP or basic-auth publishing",
+      "appSettings": [
+        { "name": "ASPNETCORE_ENVIRONMENT", "value": "{envName}" },
+        { "name": "AZURE_CLIENT_ID", "value": "{adminApiIdentity.clientId}" },
+        { "name": "APPLICATIONINSIGHTS_CONNECTION_STRING", "value": "{insights.connectionString}" },
+        {
+          "name": "ConnectionStrings__ShopDb",
+          "value": "Server=tcp:{sqlServer.host},1433;Database={shopDb.name};Authentication=Active Directory Default;User Id={adminApiIdentity.clientId};Encrypt=True;"
+        },
+        { "name": "ServiceBus__Bus__FullyQualifiedNamespace", "value": "{bus.host}" }
+      ],
+      "deploy": {
+        "workflow": "adminApi.yml",
+        "name": "Admin API",
+        "source": "src/AdminApi",
+        "project": "src/AdminApi",
+        "dotnet": "10.0.x"
+      }
+    },
+    {
+      "key": "web",
+      "title": "Web app",
+      "label": "Web app (a Static Web App)",
+      "type": "statapp",
+      "target": "statapp",
+      "targetLabel": "Web app",
+      "armType": "Microsoft.Web/staticSites",
+      "ask": "own",
+      "param": "webName",
+      "kind": "staticWebApp",
+      "role": "Web app: a front end on Static Web Apps",
+      "size": {
+        "answer": "webSku",
+        "param": "webSku",
+        "label": "Static Web App plan of Web app",
+        "options": ["Free", "Standard"],
+        "default": "Free"
+      },
+      "cost": { "kind": "staticWebApp", "order": 2, "label": "Static Web App {name} ({size})" },
+      "appSettings": [{ "name": "APPLICATIONINSIGHTS_CONNECTION_STRING", "value": "{insights.connectionString}" }],
+      "deploy": {
+        "workflow": "web.yml",
+        "name": "Web app",
+        "source": "src/Web",
+        "node": "22",
+        "build": { "name": "Build Web app", "run": "npm ci\r\nnpm run build" },
+        "app": "./src/Web/dist",
+        "api": ""
+      }
+    },
+    {
+      "key": "workspace",
+      "title": "Log Analytics workspace",
+      "label": "Log Analytics workspace (of Application Insights or a Container Apps environment)",
+      "type": "logs",
+      "armType": "Microsoft.OperationalInsights/workspaces",
+      "ask": "workspace",
+      "neededBy": ["insights"],
+      "linkProperty": "WorkspaceResourceId",
+      "param": "workspaceName",
+      "groupParam": "workspaceGroup",
+      "kind": "logAnalytics",
+      "role": "Where Application Insights or a Container Apps environment keeps its data (30 days)"
+    },
+    {
+      "key": "insights",
+      "title": "Application Insights",
+      "label": "Application Insights",
+      "type": "insights",
+      "armType": "Microsoft.Insights/components",
+      "ask": "shared",
+      "param": "insightsName",
+      "groupParam": "insightsGroup",
+      "pattern": "sharedInsightsPattern",
+      "kind": "appInsights",
+      "role": "Telemetry of the apps that use it",
+      "cost": { "kind": "logs", "order": 5, "label": "Application Insights + Log Analytics" }
+    },
+    {
+      "key": "sqlServer",
+      "title": "SQL server",
+      "label": "SQL server (globally unique: <name>.database.windows.net)",
+      "type": "sqlserv",
+      "armType": "Microsoft.Sql/servers",
+      "ask": "shared",
+      "check": "sameRegion",
+      "free": "nameAvailable",
+      "apiVersion": "2023-08-01",
+      "param": "sqlServerName",
+      "groupParam": "sqlServerGroup",
+      "kind": "sqlServer",
+      "admin": {
+        "answer": "sqlServerAdmin",
+        "label": "Entra admin of SQL server (a user's sign-in name or a group's name; Enter = you)",
+        "loginParam": "sqlServerAdminLogin",
+        "sidParam": "sqlServerAdminSid",
+        "typeParam": "sqlServerAdminType"
+      },
+      "role": "Azure SQL server: Entra sign-in only, reachable from Azure services",
+      "cost": {
+        "kind": "table",
+        "order": 20,
+        "label": "SQL server {name} (free; its databases cost)",
+        "prices": {},
+        "otherwise": 0
+      }
+    },
+    {
+      "key": "shopDb",
+      "title": "Shop database",
+      "label": "Shop database (on SQL server)",
+      "type": "sqldb",
+      "armType": "Microsoft.Sql/servers/databases",
+      "ask": "child",
+      "probe": "sqlDatabase",
+      "param": "shopDbName",
+      "kind": "sqlDatabase",
+      "role": "Azure SQL database; the apps sign in with their managed identities",
+      "size": {
+        "answer": "shopDbSku",
+        "param": "shopDbSku",
+        "label": "Size of Shop database",
+        "options": ["Basic", "S0", "S1", "GP_S_Gen5_1", "GP_S_Gen5_2"],
+        "default": "Basic"
+      },
+      "cost": {
+        "kind": "table",
+        "order": 21,
+        "label": "SQL database {name} ({size})",
+        "prices": { "Basic": 4.21, "S0": 12.65, "S1": 25.30 },
+        "texts": {
+          "GP_S_Gen5_1": "per use: vCore seconds while active (pauses after an hour) + storage",
+          "GP_S_Gen5_2": "per use: vCore seconds while active (pauses after an hour) + storage"
+        }
+      }
+    },
+    {
+      "key": "bus",
+      "title": "Service Bus",
+      "label": "Service Bus (globally unique: <name>.servicebus.windows.net)",
+      "type": "sbus",
+      "armType": "Microsoft.ServiceBus/namespaces",
+      "ask": "own",
+      "free": "nameAvailable",
+      "apiVersion": "2024-01-01",
+      "param": "busName",
+      "kind": "serviceBus",
+      "queues": ["invoices", "mail"],
+      "role": "Service Bus namespace: queues, Entra sign-in only",
+      "size": {
+        "answer": "busSku",
+        "param": "busSku",
+        "label": "Tier of Service Bus",
+        "options": ["Basic", "Standard"],
+        "default": "Basic"
+      },
+      "cost": {
+        "kind": "table",
+        "order": 30,
+        "label": "Service Bus {name} ({size})",
+        "prices": { "Standard": 8.80 },
+        "texts": { "Basic": "< 0.10 (per million operations)" }
+      }
+    },
+    {
+      "key": "vault",
+      "title": "Key Vault",
+      "label": "Key Vault (globally unique)",
+      "type": "kv",
+      "armType": "Microsoft.KeyVault/vaults",
+      "ask": "shared",
+      "check": "rbacVault",
+      "free": "vaultSoftDelete",
+      "apiVersion": "2023-07-01",
+      "param": "vaultName",
+      "groupParam": "vaultGroup",
+      "kind": "keyVault",
+      "ownerRole": "Key Vault Secrets Officer",
+      "role": "RBAC vault: secrets the apps read through Key Vault references",
+      "cost": { "kind": "pennies", "order": 4, "label": "Key Vault {name}" },
+      "secrets": []
+    },
+    {
+      "key": "deployApp",
+      "title": "App registration (Entra)",
+      "label": "App registration GitHub Actions deploys with",
+      "type": "deploy",
+      "armType": "Microsoft.Graph/applications",
+      "ask": "name",
+      "kind": "entraDeployApp",
+      "role": "GitHub Actions signs in with it (OIDC, no stored secret)"
+    }
+  ],
+
+  "domains": [],
+
+  "domainNotes": {},
+
+  "github": {
+    "variables": {
+      "AZURE_CLIENT_ID": "{deployApp.appId}",
+      "AZURE_TENANT_ID": "{tenant}",
+      "AZURE_SUBSCRIPTION_ID": "{subscription}",
+      "AZURE_API_NAME": "{api.name}",
+      "AZURE_ADMIN_API_NAME": "{adminApi.name}"
+    },
+    "tokenSecrets": [{ "name": "AZURE_STATIC_WEB_APPS_API_TOKEN_WEB", "resource": "web" }],
+    "deployRoles": [
+      { "role": "Website Contributor", "resource": "api" },
+      { "role": "Website Contributor", "resource": "adminApi" }
+    ],
+    "push": "",
+    "workflows": []
+  },
+
+  "live": [],
+
+  "cleanup": [],
+
+  "connections": [
+    { "from": "api", "to": "plan", "kind": "host", "what": "runs on", "via": "serverFarmId" },
+    { "from": "adminApi", "to": "plan", "kind": "host", "what": "runs on", "via": "serverFarmId" },
+    {
+      "from": "insights",
+      "to": "workspace",
+      "kind": "logs",
+      "what": "keeps its data in",
+      "via": "WorkspaceResourceId"
+    },
+    {
+      "from": "api",
+      "to": "insights",
+      "kind": "telemetry",
+      "what": "telemetry",
+      "via": "APPLICATIONINSIGHTS_CONNECTION_STRING"
+    },
+    {
+      "from": "adminApi",
+      "to": "insights",
+      "kind": "telemetry",
+      "what": "telemetry",
+      "via": "APPLICATIONINSIGHTS_CONNECTION_STRING"
+    },
+    {
+      "from": "web",
+      "to": "insights",
+      "kind": "telemetry",
+      "what": "telemetry",
+      "via": "APPLICATIONINSIGHTS_CONNECTION_STRING"
+    },
+    { "from": "shopDb", "to": "sqlServer", "kind": "host", "what": "is on", "via": "its server" },
+    {
+      "from": "api",
+      "to": "shopDb",
+      "kind": "sql",
+      "dbRoles": ["db_datareader", "db_datawriter"],
+      "dbGrants": ["EXECUTE ON SCHEMA::dbo"],
+      "what": "reads and writes",
+      "via": "its managed identity: a database user (step Database access)"
+    },
+    {
+      "from": "adminApi",
+      "to": "shopDb",
+      "kind": "sql",
+      "dbRoles": ["db_datareader", "db_datawriter"],
+      "dbGrants": ["EXECUTE ON SCHEMA::dbo"],
+      "what": "reads and writes",
+      "via": "its managed identity: a database user (step Database access)"
+    },
+    {
+      "from": "api",
+      "to": "bus",
+      "kind": "role",
+      "what": "sends and receives messages",
+      "via": "its managed identity",
+      "roles": "Azure Service Bus Data Sender"
+    },
+    {
+      "from": "adminApi",
+      "to": "bus",
+      "kind": "role",
+      "what": "sends and receives messages",
+      "via": "its managed identity",
+      "roles": "Azure Service Bus Data Receiver"
+    },
+    {
+      "from": "api",
+      "to": "vault",
+      "kind": "role",
+      "roles": ["Key Vault Secrets User"],
+      "what": "reads secrets",
+      "via": "Key Vault references: Key Vault Secrets User"
+    },
+    {
+      "from": "adminApi",
+      "to": "vault",
+      "kind": "role",
+      "roles": ["Key Vault Secrets User"],
+      "what": "reads secrets",
+      "via": "Key Vault references: Key Vault Secrets User"
+    }
+  ],
+
+  "steps": {
+    "setup": [
+      "Environment",
+      "Azure CLI",
+      "Prefix",
+      "Region",
+      "Names",
+      "GitHub",
+      "Estimated monthly cost",
+      "1. Azure resources",
+      "Database access",
+      "Budget",
+      "2. GitHub -> Azure trust",
+      "3. GitHub environment",
+      "4. Custom domains",
+      "5. Live",
+      "Next steps"
+    ],
+    "remove": ["Environment", "Azure CLI", "What would be removed", "Removing", "Next steps"]
+  },
+
+  "removeOrder": [
+    "microsoft.alertsmanagement/smartDetectorAlertRules",
+    "Microsoft.Web/certificates",
+    "Microsoft.Web/sites",
+    "Microsoft.Web/staticSites",
+    "Microsoft.Insights/components",
+    "Microsoft.Sql/servers/databases",
+    "Microsoft.Sql/servers",
+    "Microsoft.ServiceBus/namespaces",
+    "Microsoft.KeyVault/vaults",
+    "Microsoft.Web/serverFarms",
+    "Microsoft.OperationalInsights/workspaces",
+    "Microsoft.ManagedIdentity/userAssignedIdentities"
+  ]
+}

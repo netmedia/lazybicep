@@ -1,0 +1,87 @@
+{
+  "name": "lazybicep",
+  "displayName": "LazyBicep",
+  "description": "A project's Azure infrastructure from one map: the map and answers with help, problems on their lines, generate and validate (the LazyBicep kit in infra/).",
+  "version": "0.4.0",
+  "publisher": "netmedia",
+  "author": { "name": "Netmedia", "url": "https://netmedia.agency" },
+  "license": "SEE LICENSE IN LICENSE",
+  "repository": { "type": "git", "url": "https://github.com/netmedia/lazybicep" },
+  "private": true,
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Azure", "Other"],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:infra/infra.map.json",
+    "workspaceContains:infra/kit.json"
+  ],
+  "contributes": {
+    "jsonValidation": [
+      { "fileMatch": ["**/infra/infra.map.json"], "url": "./schemas/infra.map.schema.json" },
+      { "fileMatch": ["**/infra/environments/*.json"], "url": "./schemas/answers.schema.json" }
+    ],
+    "commands": [
+      { "command": "lazybicep.validate", "title": "Validate", "category": "LazyBicep", "icon": "$(check-all)" },
+      { "command": "lazybicep.generate", "title": "Generate main.bicep and the workflows", "category": "LazyBicep", "icon": "$(gear)" },
+      { "command": "lazybicep.prepareAnswers", "title": "Prepare answers of an environment", "category": "LazyBicep", "icon": "$(edit)" },
+      { "command": "lazybicep.refresh", "title": "Refresh", "category": "LazyBicep", "icon": "$(refresh)" },
+      { "command": "lazybicep.openResource", "title": "Open in the map", "category": "LazyBicep" }
+    ],
+    "viewsContainers": {
+      "activitybar": [ { "id": "lazybicep", "title": "LazyBicep", "icon": "media/lazybicep.svg" } ]
+    },
+    "views": {
+      "lazybicep": [ { "id": "lazybicep.project", "name": "Project", "when": "lazybicep.active" } ]
+    },
+    "menus": {
+      "view/title": [
+        { "command": "lazybicep.validate", "when": "view == lazybicep.project", "group": "navigation@1" },
+        { "command": "lazybicep.generate", "when": "view == lazybicep.project", "group": "navigation@2" },
+        { "command": "lazybicep.refresh", "when": "view == lazybicep.project", "group": "navigation@3" }
+      ],
+      "view/item/context": [
+        { "command": "lazybicep.prepareAnswers", "when": "view == lazybicep.project && viewItem == environment", "group": "inline" }
+      ],
+      "commandPalette": [
+        { "command": "lazybicep.validate", "when": "lazybicep.active" },
+        { "command": "lazybicep.generate", "when": "lazybicep.active" },
+        { "command": "lazybicep.prepareAnswers", "when": "lazybicep.active" },
+        { "command": "lazybicep.refresh", "when": "lazybicep.active" },
+        { "command": "lazybicep.openResource", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "title": "LazyBicep",
+      "properties": {
+        "lazybicep.powershell": {
+          "type": "string",
+          "default": "",
+          "description": "The PowerShell that runs the kit: powershell (Windows PowerShell 5.1) or pwsh. Empty: powershell on Windows, pwsh elsewhere."
+        },
+        "lazybicep.validateOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run -Validate -Json -NoBuild when the map or an environment's answers are saved, and show its problems on their lines."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "schemas": "node scripts/copy-schemas.mjs",
+    "build": "npm run schemas && esbuild src/extension.ts --bundle --platform=node --format=cjs --main-fields=module,main --external:vscode --outfile=dist/extension.js --sourcemap",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:vscode": "npm run build && node test/integration/run.mjs"
+  },
+  "dependencies": {
+    "jsonc-parser": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^2.4.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
