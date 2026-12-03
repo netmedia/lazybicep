@@ -32,6 +32,7 @@ Every script explains itself: run it with `-Help` (or `-h`) for its guide, modes
 | Script | What it is for |
 |---|---|
 | `initintoproject.exe` / `.ps1` | (this repository) Puts the kit into a project's `infra` folder, or updates it there |
+| `install-vscode.exe` / `.ps1` / `.sh` | (this repository) Installs the VS Code extension (`vscode\lazybicep.vsix`) in VS Code, Cursor, Windsurf, VSCodium; after a `git pull`, run it again. In VS Code, a folder without LazyBicep gets **Add LazyBicep to this project** |
 | `lazybicep.exe`, `infra\lazybicep.exe` / `.ps1` | (in the project: its root and `infra`) The terminal UI: environments, the map, runs, adding and removing resources; `?` shows the keys |
 | `infra\azure-setup.ps1` | (in the project) The same without the UI: `-DryRun`, `-Check`, `-Start`, `-Remove` (`-RemoveAll`), `-AddResource`, `-RemoveResource`, `-Init` |
 | `infra\generate.ps1` | (in the project) Makes `main.bicep` from the map (the setup runs it) |
@@ -108,7 +109,9 @@ Why it is built this way: [`docs/architecture/`](docs/architecture/README.md).
 | Path | What |
 |---|---|
 | `initintoproject.exe`, `initintoproject.ps1` | Puts the kit into a project, or updates it (the .exe starts the .ps1) |
-| `build-exe.ps1`, `launcher/launcher.cs` | Builds the two .exe launchers |
+| `install-vscode.exe`, `install-vscode.ps1`, `install-vscode.sh` | Installs the VS Code extension (`vscode/lazybicep.vsix`) in every editor built on VS Code it finds |
+| `vscode/` | The VS Code extension; `vscode/lazybicep.vsix` is its package (`npm run package`; CI checks it is current) |
+| `build-exe.ps1`, `launcher/launcher.cs` | Builds the three .exe launchers |
 | `infra/` | The kit: an empty instance (no map yet) |
 | `infra/LAZYBICEP.md` | Everything about it: the map, the catalog, the runs, naming, workflows |
 | `examples/spec.example.json` | A new project from a spec: two APIs, a web app, SQL, Service Bus, Key Vault, telemetry |

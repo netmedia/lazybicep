@@ -4,7 +4,7 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.4.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.4.1) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
@@ -27,7 +27,8 @@ The pieces:
 | `analyze.ps1` | `infra\` | Reads the solution and suggests resources |
 | `import.ps1` | `infra\` | Reads existing Azure resource groups and suggests a map (read-only) |
 | `route.ps1` | `infra\` | Tells a workflow which environment a branch deploys to |
-| VS Code extension | `lazybicep-<version>.vsix` on the GitHub release | The map with help, problems on their lines, the plan and its start, the UI's runs |
+| VS Code extension | `vscode\lazybicep.vsix` in the LazyBicep repo (`install-vscode.exe`), and on every GitHub release | Adds LazyBicep to a project and updates its kit; the map with help, problems on their lines, the plan and its start, the UI's runs |
+| `install-vscode.exe` / `.ps1` / `.sh` | LazyBicep repo | Installs the VS Code extension in VS Code, Cursor, Windsurf, VSCodium |
 
 Every script explains itself: run it with `-Help` (or `-h`). In the UI, `?` shows the keys of the current screen. Full reference: `infra/LAZYBICEP.md` in any project.
 
@@ -80,6 +81,8 @@ cd D:\Development\Netmedia\LazyBicep
 
 - The folder is created if missing. If the target is not named `infra`, `infrastructure`, `iac`, `azure`, `bicep` or `deploy`, it asks: create `<Target>\infra` (Yes, default) or put the kit directly into `<Target>` (No).
 - `lazybicep.exe` is also placed in the project root, so the UI starts from either place.
+
+**Or from VS Code**, without a clone of LazyBicep: with the extension installed, open the project's folder. The LazyBicep view offers **Add LazyBicep to this project**, which runs the extension's own copy of `initintoproject` (see [The VS Code extension](#the-vs-code-extension)).
 
 What ends up in the project:
 
@@ -163,20 +166,53 @@ The same work from VS Code:
 
 Like `lazybicep`, the extension only runs the project's own `infra\azure-setup.ps1` and `infra\generate.ps1`. It runs them as `powershell -NoProfile -ExecutionPolicy Bypass -File`, with your `az` and `gh` sign-in. It stores nothing and never starts anything by itself.
 
-It is made for a kit of 0.4.0 or later. With an older kit, problems land on a file's first line (0.3.0: only the full check; before 0.3.0: no validation). Update the kit with `.\initintoproject.ps1 <project>\infra -Update`.
+It carries its own copy of the kit, the kit of its version, so it also puts LazyBicep into a project and updates a project's kit. No clone of LazyBicep is needed for that.
+
+It is made for a kit of 0.4.0 or later. With an older kit, problems land on a file's first line (0.3.0: only the full check; before 0.3.0: no validation). **Update the kit** brings the project's kit to the extension's (below).
 
 ### Install
 
-The extension is internal. It is not in the Marketplace: every release of LazyBicep on GitHub (netmedia/lazybicep, Releases) carries `lazybicep-<version>.vsix`. Take the one of your kit's version:
+The extension is internal, not in the Marketplace. The LazyBicep repository has it, `vscode\lazybicep.vsix`, and `install-vscode.exe` installs it in every editor built on VS Code it finds: VS Code, VS Code Insiders, Cursor, Windsurf and VSCodium.
 
 ```powershell
-gh release download v0.4.0 --repo netmedia/lazybicep --pattern *.vsix
-code --install-extension lazybicep-0.4.0.vsix
+cd D:\Development\Netmedia\LazyBicep
+git pull
+.\install-vscode.exe              # every editor found
+.\install-vscode.exe -Editor code # only VS Code (code, code-insiders, cursor, windsurf, codium)
+.\install-vscode.exe -Uninstall   # removes it
 ```
 
-You can also install it in VS Code: Extensions → `...` → **Install from VSIX...**. To update, install a newer `.vsix` the same way; it replaces the old one. To build one yourself from the repository, run `cd vscode`, `npm ci` and `npm run package`.
+Then reload the editor's window (**Developer: Reload Window**). To update, run `git pull` and `.\install-vscode.exe` again. On macOS and Linux, use `./install-vscode.sh`.
+
+Without a clone:
+- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.4.1 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.4.1.vsix`.
+- In VS Code itself: Extensions → `...` → **Install from VSIX...**.
 
 Then open the project's folder, the one with `infra\`, and trust it when VS Code asks. The extension doesn't run in an untrusted workspace, because it runs the project's scripts.
+
+### A project without LazyBicep
+
+The LazyBicep icon shows in every folder you open. In a folder without LazyBicep (no `infra\azure-setup.ps1`), its view offers **Add LazyBicep to this project**. The same command is in the Command Palette.
+
+![The LazyBicep view in a folder without LazyBicep: Add LazyBicep to this project](images/vscode-add-kit.png)
+
+It asks first, then runs the extension's `initintoproject.ps1 <folder>\infra`:
+- the kit goes into `infra\`, with the starting `naming.json`;
+- `lazybicep.exe` goes into the folder, so the terminal UI works there too.
+
+An `infra\` that has files already, such as the project's own Bicep, keeps them; the question lists them. Nothing in Azure changes. The view then offers **New project**, which starts the map: from an analysis of the solution, from Azure, from a Bicep template, from a spec, or one resource at a time from the catalog.
+
+![After Add LazyBicep: the view offers New project, and a message says the kit is in](images/vscode-kit-added.png)
+
+The view starts the same way when the kit arrives another way: `initintoproject` in a terminal, or a `git pull`. If a folder doesn't need LazyBicep, hide the icon (right-click it → **Hide**).
+
+### Updating a project's kit
+
+When the project's kit is older than the extension's, the extension says so once per version, and the status bar's tooltip names the extension's version. **Update the kit** is in the view's `...` menu and in the Command Palette. It asks first, then runs the extension's `initintoproject.ps1 <folder>\infra -Update`:
+- the kit's files are replaced;
+- the project's own files stay: the map, `naming.json`, `environments\`, `README.md` and its own catalog kinds.
+
+When `main.bicep` changes with the new kit, a message offers **Generate**; then a dry run shows what that means in Azure. A project with a newer kit than the extension's gets no update. It asks for the extension of that version instead: `git pull` of LazyBicep, then `install-vscode.exe`.
 
 ### The window at a glance
 
@@ -184,7 +220,7 @@ The screenshots come from the Contoso Shop demo, with fake Azure and GitHub CLIs
 
 ![VS Code with the LazyBicep view, the map open at a resource and the kit version in the status bar](images/vscode-overview.png)
 
-- **Where it starts:** in a folder that has `infra\infra.map.json` or `infra\kit.json`.
+- **Where it starts:** in a folder that has `infra\infra.map.json` or `infra\kit.json`. Elsewhere it offers to add LazyBicep (above).
 - **The LazyBicep icon** in the activity bar opens the **Project** view.
 - **The status bar** shows `LazyBicep <kit version>` and the open problems: ⊗ 3 means three errors, ✓ means none. Click it to validate.
 - **The view's title** has these buttons:
@@ -242,6 +278,8 @@ Every command is in the Command Palette (`Ctrl+Shift+P`, type `LazyBicep`). The 
 | Remove resource from the map | resource menu | `-Ui -RemoveResource -Key <key>` | the map, then generates |
 | New project | title `...`, the view without a map | `-Ui -Init`: ask, from the solution, from Azure, from a Bicep template or a spec | creates the map |
 | Refresh | title ↻ | reads the files again | nothing |
+| Add LazyBicep to this project | the view in a folder without LazyBicep | the extension's `initintoproject.ps1 <folder>\infra` | the kit into `infra\`, `lazybicep.exe` into the folder |
+| Update the kit (infra/) to the extension's | title `...`; offered when the project's kit is older | the extension's `initintoproject.ps1 <folder>\infra -Update` | the kit's files in `infra\` (the project's stay) |
 | Stop the run | title ■, status bar | stops the run that goes (asks first) | — |
 
 Every run saves the open, changed files first, because the kit reads them from disk.
@@ -661,13 +699,15 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | A Start stops with exit 5 ("the plan changed") | Azure changed since the summary was read: read the new summary, then confirm it (new `-PlanHash`) |
 | The VS Code extension shows nothing | Open the folder that has `infra\` and trust it; check the *LazyBicep* output |
 | A run stops: "the project's kit ... speaks -Ui protocol ..." | The kit is newer than the extension: install the `.vsix` of the kit's version |
+| The LazyBicep icon is in every folder | It offers to add LazyBicep there; right-click the icon → **Hide** for a folder that doesn't need it |
+| VS Code says the project's kit is older than the extension's | **Update the kit** (the view's `...`), then Generate if it says `main.bicep` changes |
 | Need more detail on a script | `-Help` on any script, `?` in the UI, `infra/LAZYBICEP.md` |
 
 ## Cheat sheet
 
 | Task | Command (from project root) | UI |
 | --- | --- | --- |
-| Add kit to project | `<LazyBicep>\initintoproject.exe <project>\infra` | — |
+| Add kit to project | `<LazyBicep>\initintoproject.exe <project>\infra` | VS Code: Add LazyBicep to this project |
 | Update kit | `<LazyBicep>\initintoproject.ps1 <project>\infra -Update` | — |
 | New project map | `.\infra\azure-setup.ps1 -Init [-Analyze \| -Import -ResourceGroup <rg> \| -SpecFile spec.json]` | `n` |
 | New map from a Bicep template | `.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep [-Out spec.json]` | — |
@@ -689,7 +729,7 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Take a container app offline | `az containerapp ingress disable -g <rg> -n <app>` (never turn its sign-in off) | — |
 | Regenerate bicep + workflows | `.\infra\generate.ps1` | automatic |
 | Help | `<script> -Help` | `?` |
-| VS Code extension | `code --install-extension lazybicep-<version>.vsix` (from the GitHub release) | — |
+| VS Code extension | `<LazyBicep>\install-vscode.exe` (after `git pull`), or the release's `lazybicep-<version>.vsix` | — |
 
 Golden rules: change the map, never `main.bicep` or `# GENERATED` workflows; always dry run before Start; commit `infra\` and `.github\workflows` after every change.
 

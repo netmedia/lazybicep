@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { defaultShell, runKit } from './kit';
 import { KitError, Problem, ValidateResult, locate, parseValidateOutput, placeProblems } from './problems';
 import { envOfFile, isGenerated, readKitVersion, validateSupport } from './project';
+import { BundledKit, bundledKit, existingInfra, hasKit, kitState, needsGenerate, runInit } from './kitTool';
 import { ValidateQueue } from './queue';
 import { RunLock } from './lock';
 import { PlanPanels } from './planView';
@@ -24,22 +25,125 @@ export interface Api {
   lock: RunLock;
   last(): ValidateResult | undefined;
   tree: ProjectTree;
+  kit: KitTool;
 }
 
-export async function activate(context: vscode.ExtensionContext): Promise<Api | undefined> {
+// The kit the extension carries, and initintoproject run from it (kitTool.ts).
+export interface KitTool {
+  bundled: BundledKit | undefined;
+  // Puts the kit into <folder>/infra; ask: the confirmation first (a person's command). True when it is there.
+  add(folder: string, ask?: boolean): Promise<boolean>;
+}
+
+// Always: the kit tool. With LazyBicep in a workspace folder (infra/kit.json or the map): the rest, at once, or as
+// soon as the kit arrives (Add LazyBicep to this project, or initintoproject in a terminal).
+export async function activate(context: vscode.ExtensionContext): Promise<Api | { kit: KitTool }> {
+  const output = vscode.window.createOutputChannel('LazyBicep');
+  context.subscriptions.push(output);
+  const shell = () => vscode.workspace.getConfiguration('lazybicep').get<string>('powershell') || defaultShell();
+  const bundled = bundledKit(context.extensionPath);
+  let started: Promise<Api> | undefined;
+  const begin = (root: string): Promise<Api> => {
+    if (!started) {
+      void vscode.commands.executeCommand('setContext', 'lazybicep.noKit', false);
+      started = start(context, root, output, shell, kit);
+    }
+    return started;
+  };
+  let adding = false;
+
+  const kit: KitTool = {
+    bundled,
+    add: async (folder, ask = true) => {
+      if (!bundled) {
+        void vscode.window.showErrorMessage('LazyBicep: this extension carries no kit (kit/ is missing: build it with npm run build).');
+        return false;
+      }
+      if (hasKit(folder)) {
+        void vscode.window.showInformationMessage(`LazyBicep: ${folder} has LazyBicep already; Update the kit brings it to ${bundled.version}.`);
+        return true;
+      }
+      if (adding) return false;
+      if (ask) {
+        const there = existingInfra(folder);
+        const detail = [
+          `Copies the LazyBicep kit ${bundled.version} into ${path.join(folder, 'infra')} (the scripts, the catalog, naming.json) and lazybicep.exe into ${folder}: initintoproject, from this extension.`,
+          there.length ? `infra already has ${there.slice(0, 6).join(', ')}${there.length > 6 ? ', ...' : ''}: those stay. New project can import a Bicep template from there.` : '',
+          'Then New project starts the map. Nothing in Azure changes.',
+        ].filter(Boolean).join('\n\n');
+        const pick = await vscode.window.showInformationMessage('Add LazyBicep to this project?', { modal: true, detail }, 'Add LazyBicep');
+        if (pick !== 'Add LazyBicep') return false;
+      }
+      adding = true;
+      let r;
+      try {
+        r = await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: `LazyBicep: adding the kit ${bundled.version} to the project` },
+          () => runInit(folder, shell(), bundled, false),
+        );
+      } catch (e) {
+        output.appendLine(`initintoproject: can't run ${shell()}: ${(e as Error).message}`);
+        output.show(true);
+        void vscode.window.showErrorMessage(`LazyBicep: can't run ${shell()}: ${(e as Error).message}`);
+        return false;
+      } finally {
+        adding = false;
+      }
+      output.appendLine(`> initintoproject.ps1 ${path.join(folder, 'infra')} (exit ${r.code})`);
+      output.append(r.stdout);
+      if (r.stderr.trim()) output.appendLine(r.stderr.trim());
+      if (r.code !== 0 || !hasKit(folder)) {
+        output.show(true);
+        void vscode.window.showErrorMessage(`LazyBicep: initintoproject stopped (exit ${r.code}): see the output.`);
+        return false;
+      }
+      if (isWorkspaceFolder(folder)) {
+        await begin(folder);
+        void vscode.commands.executeCommand('workbench.view.extension.lazybicep');
+        void vscode.window
+          .showInformationMessage(`LazyBicep ${bundled.version} is in infra. Next: New project starts the map (from the solution, Azure, a Bicep template, a spec, or one resource at a time).`, 'New project')
+          .then((pick) => pick && vscode.commands.executeCommand('lazybicep.newProject'));
+      }
+      return true;
+    },
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand('lazybicep.addKit', async () => {
+      const folders = vscode.workspace.workspaceFolders ?? [];
+      const folder =
+        folders.length > 1
+          ? (await vscode.window.showWorkspaceFolderPick({ placeHolder: 'The project to add LazyBicep to' }))?.uri.fsPath
+          : folders[0]?.uri.fsPath;
+      if (folder) await kit.add(folder);
+    }),
+  );
+
   const root = findRoot();
-  if (!root) return undefined;
+  if (root) return begin(root);
+  if (vscode.workspace.workspaceFolders?.some((f) => f.uri.scheme === 'file')) {
+    await vscode.commands.executeCommand('setContext', 'lazybicep.noKit', true);
+    // The kit put in another way (initintoproject in a terminal, git): start then.
+    const watcher = vscode.workspace.createFileSystemWatcher('**/infra/kit.json');
+    const found = () => {
+      const r = findRoot();
+      if (r) void begin(r);
+    };
+    context.subscriptions.push(watcher, watcher.onDidCreate(found));
+  }
+  return { kit };
+}
+
+async function start(context: vscode.ExtensionContext, root: string, output: vscode.OutputChannel, shell: () => string, kit: KitTool): Promise<Api> {
   await vscode.commands.executeCommand('setContext', 'lazybicep.active', true);
   // No map yet: the view offers a new project.
   const updateNoMap = () => void vscode.commands.executeCommand('setContext', 'lazybicep.noMap', !fs.existsSync(path.join(root, MAP)));
   updateNoMap();
 
-  const output = vscode.window.createOutputChannel('LazyBicep');
   const diagnostics = vscode.languages.createDiagnosticCollection('lazybicep');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 10);
   status.command = 'lazybicep.validate';
   const tree = new ProjectTree(root);
-  context.subscriptions.push(output, diagnostics, status, vscode.window.registerTreeDataProvider('lazybicep.project', tree));
+  context.subscriptions.push(diagnostics, status, vscode.window.registerTreeDataProvider('lazybicep.project', tree));
 
   let last: ValidateResult | undefined;
   let kitError = ''; // the last run stopped: its problems are the run before's
@@ -68,12 +172,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
         ? `LazyBicep kit ${v}: too old for -Validate (0.3.0 or newer; initintoproject updates it)`
         : kitError
           ? `The kit stopped: ${kitError} (see the LazyBicep output)`
-          : `LazyBicep kit ${v || '(no infra/kit.json)'}: click to validate`;
+          : `LazyBicep kit ${v || '(no infra/kit.json)'}${kit.bundled && kitState(v, kit.bundled.version) === 'older' ? ` (the extension has ${kit.bundled.version}: Update the kit)` : ''}: click to validate`;
     status.show();
   };
   showStatus();
 
-  const shell = () => vscode.workspace.getConfiguration('lazybicep').get<string>('powershell') || defaultShell();
   const setupScript = path.join('infra', 'azure-setup.ps1');
 
   // -Validate -Json: the problems on their lines, the tree's environments, the status bar. A run that stops (the
@@ -304,13 +407,85 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
     }),
   );
 
+  // Update the kit: initintoproject -Update from the extension's kit, when the project's is older.
+  const updateKit = async () => {
+    const b = kit.bundled;
+    if (!b) {
+      void vscode.window.showErrorMessage('LazyBicep: this extension carries no kit (kit/ is missing: build it with npm run build).');
+      return;
+    }
+    const v = kitVersion();
+    const state = kitState(v, b.version);
+    if (state === 'same') {
+      void vscode.window.showInformationMessage(`LazyBicep: the project's kit is the extension's (${v}).`);
+      return;
+    }
+    if (state === 'newer') {
+      void vscode.window.showWarningMessage(`LazyBicep: the project's kit (${v}) is newer than this extension's (${b.version}): install the extension of ${v} (install-vscode.exe after a git pull of LazyBicep).`);
+      return;
+    }
+    if (busy() || !(await saveAll())) return;
+    const pick = await vscode.window.showInformationMessage(
+      `Update the kit in infra from ${v || '(none)'} to ${b.version}?`,
+      {
+        modal: true,
+        detail: "The kit's files are replaced (initintoproject -Update, from this extension). The project's stay: the map, naming.json, environments, README.md, its own catalog kinds. Then main.bicep is checked against the map. Nothing in Azure changes.",
+      },
+      'Update the kit',
+    );
+    if (pick !== 'Update the kit' || busy() || !lock.take('Update of the kit', '')) return;
+    let r;
+    try {
+      r = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `LazyBicep: updating the kit to ${b.version}` },
+        () => runInit(root, shell(), b, true),
+      );
+    } catch (e) {
+      output.appendLine(`initintoproject -Update: can't run ${shell()}: ${(e as Error).message}`);
+      output.show(true);
+      return;
+    } finally {
+      lock.release();
+    }
+    output.appendLine(`> initintoproject.ps1 ${path.join(root, 'infra')} -Update (exit ${r.code})`);
+    output.append(r.stdout);
+    if (r.stderr.trim()) output.appendLine(r.stderr.trim());
+    tree.refresh();
+    showStatus();
+    void validate(false);
+    if (r.code !== 0) {
+      output.show(true);
+      void vscode.window.showErrorMessage(`LazyBicep: initintoproject -Update stopped (exit ${r.code}): see the output.`);
+    } else if (needsGenerate(r.stdout)) {
+      void vscode.window
+        .showWarningMessage(`LazyBicep: the kit is ${b.version}; main.bicep changes with it. Generate, then a dry run shows what that means in Azure.`, 'Generate')
+        .then((p) => p && vscode.commands.executeCommand('lazybicep.generate'));
+    } else void vscode.window.showInformationMessage(`LazyBicep: the kit is ${b.version} (was ${v || 'none'}); main.bicep is still what the map makes.`);
+  };
+  context.subscriptions.push(vscode.commands.registerCommand('lazybicep.updateKit', updateKit));
+  const offered = 'lazybicep.kitOffered';
+  if (kit.bundled && kitState(kitVersion(), kit.bundled.version) === 'older' && context.workspaceState.get(offered) !== kit.bundled.version) {
+    const b = kit.bundled.version;
+    void vscode.window
+      .showInformationMessage(`LazyBicep: this project's kit (${kitVersion()}) is older than the extension's (${b}).`, 'Update the kit', 'Not now')
+      .then((p) => {
+        void context.workspaceState.update(offered, b);
+        if (p === 'Update the kit') void updateKit();
+      });
+  }
+
   if (vscode.workspace.getConfiguration('lazybicep').get<boolean>('validateOnSave', true) && fs.existsSync(path.join(root, MAP))) {
     void validate(false);
   }
-  return { root, validate, plans, runner, lock, last: () => last, tree };
+  return { root, validate, plans, runner, lock, last: () => last, tree, kit };
 }
 
 export function deactivate(): void {}
+
+function isWorkspaceFolder(dir: string): boolean {
+  const norm = (d: string) => path.resolve(d).toLowerCase();
+  return (vscode.workspace.workspaceFolders ?? []).some((f) => norm(f.uri.fsPath) === norm(dir));
+}
 
 function findRoot(): string | undefined {
   for (const f of vscode.workspace.workspaceFolders ?? []) {

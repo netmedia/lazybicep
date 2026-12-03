@@ -2,7 +2,7 @@
   "name": "lazybicep",
   "displayName": "LazyBicep",
   "description": "A project's Azure infrastructure from one map: the map and answers with help, problems on their lines, generate and validate (the LazyBicep kit in infra/).",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "netmedia",
   "author": {
     "name": "Netmedia",
@@ -31,7 +31,8 @@
   },
   "activationEvents": [
     "workspaceContains:infra/infra.map.json",
-    "workspaceContains:infra/kit.json"
+    "workspaceContains:infra/kit.json",
+    "onStartupFinished"
   ],
   "contributes": {
     "jsonValidation": [
@@ -131,6 +132,18 @@
         "title": "Stop the run",
         "category": "LazyBicep",
         "icon": "$(debug-stop)"
+      },
+      {
+        "command": "lazybicep.addKit",
+        "title": "Add LazyBicep to this project",
+        "category": "LazyBicep",
+        "icon": "$(add)"
+      },
+      {
+        "command": "lazybicep.updateKit",
+        "title": "Update the kit (infra/) to the extension's",
+        "category": "LazyBicep",
+        "icon": "$(cloud-download)"
       }
     ],
     "viewsContainers": {
@@ -147,7 +160,7 @@
         {
           "id": "lazybicep.project",
           "name": "Project",
-          "when": "lazybicep.active"
+          "when": "lazybicep.active || lazybicep.noKit"
         }
       ]
     },
@@ -160,28 +173,33 @@
         },
         {
           "command": "lazybicep.validate",
-          "when": "view == lazybicep.project",
+          "when": "view == lazybicep.project && lazybicep.active",
           "group": "navigation@1"
         },
         {
           "command": "lazybicep.generate",
-          "when": "view == lazybicep.project",
+          "when": "view == lazybicep.project && lazybicep.active",
           "group": "navigation@2"
         },
         {
           "command": "lazybicep.refresh",
-          "when": "view == lazybicep.project",
+          "when": "view == lazybicep.project && lazybicep.active",
           "group": "navigation@3"
         },
         {
           "command": "lazybicep.addResource",
-          "when": "view == lazybicep.project",
+          "when": "view == lazybicep.project && lazybicep.active",
           "group": "1_runs@1"
         },
         {
           "command": "lazybicep.newProject",
-          "when": "view == lazybicep.project",
+          "when": "view == lazybicep.project && lazybicep.active",
           "group": "1_runs@2"
+        },
+        {
+          "command": "lazybicep.updateKit",
+          "when": "view == lazybicep.project && lazybicep.active",
+          "group": "2_kit@1"
         }
       ],
       "view/item/context": [
@@ -292,6 +310,14 @@
         {
           "command": "lazybicep.stopRun",
           "when": "lazybicep.running"
+        },
+        {
+          "command": "lazybicep.addKit",
+          "when": "!lazybicep.active && workspaceFolderCount > 0"
+        },
+        {
+          "command": "lazybicep.updateKit",
+          "when": "lazybicep.active"
         }
       ]
     },
@@ -313,6 +339,11 @@
     "viewsWelcome": [
       {
         "view": "lazybicep.project",
+        "contents": "This folder has no LazyBicep yet: its Azure infrastructure isn't kept in a map here.\n[Add LazyBicep to this project](command:lazybicep.addKit)\nCopies the LazyBicep kit into infra/ (initintoproject, from this extension) and lazybicep.exe into the folder. Then New project starts the map. Nothing in Azure changes.",
+        "when": "lazybicep.noKit"
+      },
+      {
+        "view": "lazybicep.project",
         "contents": "This project has no map yet (infra/infra.map.json).\n[New project](command:lazybicep.newProject)\nIts resources from an analysis of the solution, from Azure, from a Bicep template or a spec, or one by one from the catalog. Nothing in Azure changes until a start.",
         "when": "lazybicep.noMap"
       }
@@ -320,13 +351,15 @@
   },
   "scripts": {
     "schemas": "node scripts/copy-schemas.mjs",
-    "build": "npm run schemas && esbuild src/extension.ts --bundle --platform=node --format=cjs --main-fields=module,main --external:vscode --outfile=dist/extension.js --sourcemap",
+    "build": "npm run schemas && npm run kit && esbuild src/extension.ts --bundle --platform=node --format=cjs --main-fields=module,main --external:vscode --outfile=dist/extension.js --sourcemap",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:vscode": "npm run build && node test/integration/run.mjs",
     "vscode:prepublish": "npm run build -- --minify && node scripts/copy-license.mjs",
-    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/netmedia/lazybicep/blob/HEAD/vscode --baseImagesUrl https://github.com/netmedia/lazybicep/raw/HEAD/vscode",
-    "screenshots": "npm run build && node test/screenshots/run.mjs"
+    "package": "vsce package --no-dependencies -o lazybicep.vsix --baseContentUrl https://github.com/netmedia/lazybicep/blob/HEAD/vscode --baseImagesUrl https://github.com/netmedia/lazybicep/raw/HEAD/vscode",
+    "screenshots": "npm run build && node test/screenshots/run.mjs",
+    "kit": "node scripts/copy-kit.mjs",
+    "check:vsix": "npm run vscode:prepublish && node scripts/check-vsix.mjs"
   },
   "dependencies": {
     "jsonc-parser": "^3.3.1"

@@ -61,7 +61,7 @@ check('the tree: environments with their state, resources with connections, the 
 
 check('the commands are there', async () => {
   const all = await vscode.commands.getCommands(true);
-  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject'])
+  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit'])
     assert.ok(all.includes(c), c);
 });
 
@@ -167,6 +167,29 @@ check('Add resource (-Ui): its questions in VS Code inputs, answered with their 
     assert.equal(ctx.api.lock.holder, undefined, 'the lock was kept');
   } finally {
     fs.writeFileSync(mapFile, before);
+  }
+});
+
+check("Add LazyBicep: initintoproject from the extension's own kit into a folder without it", async (ctx) => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const bundled = ctx.api.kit.bundled;
+  assert.ok(bundled, 'the extension carries no kit (npm run build copies it)');
+  const repo = path.join(ctx.api.root, 'infra', 'kit.json');
+  assert.equal(bundled.version, JSON.parse(fs.readFileSync(repo, 'utf8').replace(/^\uFEFF/, '')).version, "the extension's kit isn't the project's version");
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lazybicep-add-'));
+  try {
+    fs.mkdirSync(path.join(folder, 'infra'));
+    fs.writeFileSync(path.join(folder, 'infra', 'main.bicep'), "// the project's own\n");
+    assert.equal(await ctx.api.kit.add(folder, false), true);
+    const kit = JSON.parse(fs.readFileSync(path.join(folder, 'infra', 'kit.json'), 'utf8').replace(/^\uFEFF/, ''));
+    assert.equal(kit.version, bundled.version);
+    for (const f of ['azure-setup.ps1', 'lazybicep.ps1', 'naming.json', 'catalog']) assert.ok(fs.existsSync(path.join(folder, 'infra', f)), f);
+    assert.ok(fs.existsSync(path.join(folder, 'lazybicep.exe')), "lazybicep.exe in the folder's root");
+    assert.equal(fs.readFileSync(path.join(folder, 'infra', 'main.bicep'), 'utf8'), "// the project's own\n", 'main.bicep was touched');
+    assert.equal(await ctx.api.kit.add(folder, false), true, 'a second add: it is there already');
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
   }
 });
 

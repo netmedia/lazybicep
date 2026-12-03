@@ -1,6 +1,6 @@
 // LazyBicep by Netmedia (https://netmedia.agency, netmedia@netmedia.hr).
 //
-// The launcher behind lazybicep.exe and initintoproject.exe: it runs the PowerShell script of the same
+// The launcher behind lazybicep.exe, initintoproject.exe and install-vscode.exe: it runs the PowerShell script of the same
 // name next to it (lazybicep.exe -> lazybicep.ps1) with every argument, in the same console, and returns
 // its exit code. The .ps1 stays the program; the .exe only starts it (built by build-exe.ps1).
 //

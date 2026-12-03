@@ -56,10 +56,12 @@ jobs:
       - run: npm test
       - name: The extension in VS Code (fake az and gh)
         run: npm run test:vscode
+      - name: The committed vscode/lazybicep.vsix is what the sources make
+        run: npm run check:vsix
       - name: The .vsix
         run: npm run package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lazybicep-vsix
-          path: vscode/*.vsix
+          path: vscode/lazybicep.vsix
           if-no-files-found: error

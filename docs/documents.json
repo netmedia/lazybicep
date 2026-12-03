@@ -17,7 +17,8 @@
         ["03.12.2026", "0.3.0", "Prepared answers, -Validate and a start without questions: an agent prepares, a person confirms once"],
         ["03.12.2026", "0.3.1", "Import a Bicep template, lazybicep -Project, one deploy branch per environment"],
         ["03.12.2026", "0.4.0", "The VS Code extension: install from the release, the editor, the plan and its start, the UI's runs"],
-        ["03.12.2026", "0.4.0", "The VS Code extension in detail: screenshots, the Project view, every command, the plan's exit codes, settings"]
+        ["03.12.2026", "0.4.0", "The VS Code extension in detail: screenshots, the Project view, every command, the plan's exit codes, settings"],
+        ["03.12.2026", "0.4.1", "VS Code: install-vscode.exe, Add LazyBicep to this project, Update the kit"]
       ]
     }
   ]
