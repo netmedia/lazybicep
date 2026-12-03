@@ -80,12 +80,22 @@ These need an Azure sign-in and a real terminal; they were tested offline only (
 - [ ] **A saved name that is taken** (another subscription's Key Vault or storage name): the start should stop
       with exit 3 before the confirmation, naming the answer.
 
-### Next (PR 2, 0.3.1)
+### 0.3.1: Bicep import, -Project (tested offline: the fixture in tests/fixtures/bicep)
 
-- [ ] **`-Init -ImportBicep`**: a map from an existing project's Bicep.
-- [ ] **`-Project <folder>`** for `lazybicep` and the TUI.
-- [ ] **Workflows per app per environment**: confirm what `generate.ps1` writes (one deploy workflow per app,
-      every environment's `branch`) and document the default branches.
+- [ ] **`-Init -ImportBicep` on a real project's template.** Try `-Out spec.json` first on a template with
+      many modules and parameter files. Check the kinds, each environment's names and sizes, what is listed
+      as open, and the notes. Then a dry run of the new map against the existing resources: the what-if
+      should find them as existing.
+- [ ] **Templates the evaluator doesn't know.** Functions it can't evaluate become open values. A template
+      with lambdas (`map`, `filter`), `loadTextContent` or a deployment script may leave more names open than
+      needed: list them here.
+- [ ] **`lazybicep.exe -Project`** from the release build (only the script was tested): opening another
+      project's folder, its `✓` / `N open`, then a dry run.
+
+### Later (0.4.0)
+
+- [ ] **A VS Code extension** (full release, internal `.vsix`): plan in
+      [plans/vscode-extension.md](plans/vscode-extension.md); next, now that 0.3.1 is done.
 
 ## Left out on purpose (later)
 

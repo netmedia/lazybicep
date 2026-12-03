@@ -4,7 +4,37 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## 0.3.0 (on `develop`; not tagged yet)
+## 0.3.1 (on `develop`; not tagged yet)
+
+The agent's other two inputs: a project's own Bicep template, and a project folder to open.
+
+- **`-Init -ImportBicep <main.bicep | folder> [-Out spec.json]`**: a new project's map from its own Bicep
+  template, offline (the Bicep CLI only). The new kit file `infra/import-bicep.ps1` compiles the template with
+  its modules and reads its parameter files (`*.bicepparam`, `*.parameters.json`, `parameters.<env>.json`; the
+  environment from the file name). It evaluates the template per environment, then maps it by the same rules
+  as the import from Azure. The result is the kinds, sizes, connections (settings by host name, Key Vault
+  references, role assignments), every environment's answers, and a prompt in `infra/new-kinds.md` for each
+  type the catalog lacks. What only Azure knows (`uniqueString`, a resource group's region) is listed as open.
+  The template is never changed: one at `infra/main.bicep` is copied first, with its modules and parameter
+  files, to `infra/original/`. `-Out` writes only the spec.
+- **`infra/import.ps1 -Snapshot <file>`**: every Azure read answered from a file (what `import-bicep.ps1`
+  makes); no `az` call. A database's key is made from its name like the other resources' (`db`, not
+  `contosoShopSqldbProd`).
+- **`lazybicep -Project <folder>`** (also `lazybicep.exe`): opens that project's `infra/` from anywhere and
+  runs the project's own kit from its root. A folder without the kit stops with exit 2. Home shows each
+  environment's saved answers as complete (`✓`) or `N open`, and a complete one's Start reads `start <env>`.
+- **`-Validate -NoBuild`**: the map and the answers only, without `generate.ps1 -Check` and the Bicep CLI.
+- **One branch per environment.** The default branches are now `production` (prod), `staging` (stag), `test`,
+  `develop` (dev) and `acceptance` (accp); `naming.json` can set its own under `branches`. Each app has one
+  deploy workflow, triggered by every environment's branch. `-Validate` lists two environments on one branch,
+  and `generate.ps1` warns about it.
+  Answers already saved keep their branch; new answers (`-Answers`, a start's question, a copied environment)
+  get the new defaults, so `dev` deploys on every push to `develop` once its answers are saved: say so to the
+  team before regenerating the workflows.
+- **`-Init -SpecFile` never overwrites a `main.bicep` of your own**: `generate.ps1` refuses a `main.bicep` it
+  didn't make, unless `infra/original/` keeps the same file (`-Init -ImportBicep`).
+
+## 0.3.0
 
 An agent (netmedia:agent-sys) prepares an environment completely as files; a person starts it with one
 confirmation after one summary. Agents never run `-Start` (AI-Assisted Development Rules 4.9).

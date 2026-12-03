@@ -80,6 +80,11 @@ Writes the suggestion as a spec file (for .\infra\azure-setup.ps1 -Init -SpecFil
 .PARAMETER PassThru
 Returns the result as an object, without output (for infra/azure-setup.ps1).
 
+.PARAMETER Snapshot
+Reads the resources from this file instead of Azure (no az call): a JSON object whose "calls" answer each az
+command this script makes (its arguments joined by spaces). infra/import-bicep.ps1 makes one from a Bicep
+template, so a template is imported by the same rules as Azure.
+
 .PARAMETER Help
 Shows the usage guide and exits.
 
@@ -107,6 +112,7 @@ param(
     [string]$Prompts,
     [string]$Out,
     [switch]$PassThru,
+    [string]$Snapshot,
     [Alias('h')]
     [switch]$Help
 )
@@ -184,7 +190,11 @@ $ResourceGroup = @($ResourceGroup | ForEach-Object { $_.Split(',') } | ForEach-O
 
 # --- az ---------------------------------------------------------------------------------------------------
 
-if (-not (Get-Command az -ErrorAction SilentlyContinue)) { throw 'The Azure CLI is not installed: winget install Microsoft.AzureCLI, then a new terminal.' }
+# A snapshot (infra/import-bicep.ps1) answers every az command; Azure isn't asked.
+$script:snap = $null
+if ($Snapshot) { $script:snap = (Get-Content -LiteralPath $Snapshot -Raw -Encoding UTF8 | ConvertFrom-Json).calls }
+if ($script:snap) { }
+elseif (-not (Get-Command az -ErrorAction SilentlyContinue)) { throw 'The Azure CLI is not installed: winget install Microsoft.AzureCLI, then a new terminal.' }
 # az on Windows is az.cmd, and PowerShell starts it through cmd.exe, which parses the arguments again (& | < > ^ ( )
 # run something else; PowerShell quotes an argument only when it has whitespace). Names here come from Azure and the
 # command line, so cmd.exe never sees them: az.cmd only runs "<its folder>\..\python.exe -IBm azure.cli %*"
@@ -206,6 +216,12 @@ function Assert-AzArguments([string[]]$Arguments) {
 }
 # JSON from az, or $null when it fails (no access, not found).
 function Get-AzJson([string[]]$Arguments) {
+    if ($script:snap) {
+        $p = $script:snap.PSObject.Properties[(@($Arguments) -join ' ')]
+        # An empty list stays a list (an answer), not $null (no answer).
+        if ($p) { if ($p.Value -is [array] -and -not $p.Value.Count) { return , @() }; return $p.Value }
+        return $null
+    }
     $all = @($Arguments) + @('-o', 'json', '--only-show-errors')
     if ($script:sub) { $all += @('--subscription', $script:sub) }
     Assert-AzArguments $all
@@ -576,7 +592,7 @@ foreach ($it in @($picked | Where-Object { $_.state -eq 'kind' } | Sort-Object @
             [void]$e.Hosts.Add("$($it.name).database.windows.net")
             $dbs = Get-AzJson @('sql', 'db', 'list', '-g', $it.group, '-s', $it.name)
             foreach ($d in @($dbs | Where-Object { $_ -and $_.name -ne 'master' })) {
-                $de = New-Entry 'sqlDatabase' (Get-KeyFor 'sqlDatabase' $d.name -Child) $d.name $null
+                $de = New-Entry 'sqlDatabase' (Get-KeyFor 'sqlDatabase' $d.name -Child:($d.name -notmatch '-')) $d.name $null
                 $de.Name = $d.name; $de.Group = $it.group
                 $de.Requires['sqlServer'] = $e.Key
                 [void]$de.Evidence.Add("a database of $($it.name) ($($d.currentServiceObjectiveName))")
