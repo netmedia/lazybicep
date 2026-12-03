@@ -37,6 +37,7 @@ Every script explains itself: run it with `-Help` (or `-h`) for its guide, modes
 | `infra\generate.ps1` | (in the project) Makes `main.bicep` from the map (the setup runs it) |
 | `infra\analyze.ps1` | (in the project) Looks through the solution and suggests the map's resources (a new project runs it when asked to analyze); `-Out spec.json` writes them as a spec |
 | `infra\import.ps1` | (in the project) Reads resource groups in Azure and suggests the map from their resources, with their real names (a new project runs it when asked to import); missing kinds get a prompt in `infra\new-kinds.md` |
+| `infra\import-bicep.ps1` | (in the project) Reads the project's own Bicep template and its parameter files, offline, and suggests the map with every environment's answers (`azure-setup.ps1 -Init -ImportBicep`); the template is never changed |
 
 **The .exe files** start the `.ps1` of the same name next to them (or in `infra\` below them), with the same
 arguments, in the same console (no execution policy to think about; double-click works too). The `.ps1`

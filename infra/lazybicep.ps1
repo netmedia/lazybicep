@@ -65,11 +65,18 @@ Testing: the screen's height (default 36).
 .PARAMETER Engine
 Testing: another setup script to run instead of the map's (project.setup).
 
+.PARAMETER Project
+A project's folder (or its infra folder): its own kit runs there (lazybicep and its setup are always one
+version), as if started from that project's root.
+
 .EXAMPLE
 .\infra\lazybicep.ps1
 
 .EXAMPLE
 .\infra\lazybicep.ps1 -Environment test
+
+.EXAMPLE
+lazybicep.exe -Project D:\Development\Contoso\Shop
 
 .NOTES
 LazyBicep is a Netmedia product: https://netmedia.agency, netmedia@netmedia.hr,
@@ -88,7 +95,8 @@ param(
     [string]$Html,
     [int]$Width = 0,
     [int]$Height = 0,
-    [string]$Engine
+    [string]$Engine,
+    [string]$Project
 )
 
 $ErrorActionPreference = 'Stop'
@@ -132,7 +140,7 @@ function Show-Usage {
     $g = { param($t) Write-Host "  $t" -ForegroundColor Green }
     $y = { param($t) Write-Host "  $t" -ForegroundColor Yellow }
     & $b 'USAGE'
-    & $g '  .\infra\lazybicep.ps1  [-Environment <env>]'
+    & $g '  .\infra\lazybicep.ps1  [-Environment <env>]  [-Project <folder>]'
     & $d '  Run from the repository root, in Windows Terminal (or the Windows console),'
     & $d '  at least 70 x 20. The work is done by infra\azure-setup.ps1 (same questions,'
     & $d '  same results); lazybicep shows it in one screen.'
@@ -194,6 +202,34 @@ if ($Help) {
     Show-Author
     Show-Usage
     exit 0
+}
+
+# -Project <folder>: that project's own kit runs (its lazybicep and its setup are one version), from its root.
+if ($Project) {
+    $target = $null
+    $root = $null
+    try { $root = (Resolve-Path -LiteralPath $Project -ErrorAction Stop).Path } catch { }
+    if ($root) {
+        foreach ($c in @((Join-Path $root 'infra'), $root)) {
+            if ((Test-Path (Join-Path $c 'lazybicep.ps1')) -and (Test-Path (Join-Path $c 'azure-setup.ps1')) -and (Test-Path (Join-Path $c 'naming.json'))) { $target = $c; break }
+        }
+    }
+    if (-not $target) {
+        Write-Host "lazybicep: $Project has no LazyBicep (infra\lazybicep.ps1, azure-setup.ps1, naming.json)." -ForegroundColor Red
+        Write-Host "  Add it with: <LazyBicep>\initintoproject.ps1 $(Join-Path $Project 'infra')" -ForegroundColor DarkGray
+        exit 2
+    }
+    $own = Join-Path $target 'lazybicep.ps1'
+    if ([IO.Path]::GetFullPath($own) -ne [IO.Path]::GetFullPath($PSCommandPath)) {
+        $pass = @{}
+        # GetEnumerator: .Keys would be the -Keys parameter's value (a dictionary's key wins over its property).
+        foreach ($b in $PSBoundParameters.GetEnumerator()) { if ($b.Key -ne 'Project') { $pass[$b.Key] = $b.Value } }
+        # From the project's root; the caller's folder is back afterwards.
+        Push-Location (Split-Path $target -Parent)
+        try { & $own @pass; $code = $LASTEXITCODE } finally { Pop-Location }
+        exit $code
+    }
+    Set-Location (Split-Path $target -Parent)
 }
 function Read-InfraJson([string]$Name) { return (Get-Content (Join-Path $infra $Name) -Raw -Encoding UTF8 | ConvertFrom-Json) }
 # An empty instance (the kit dropped into a project) has no map yet: the New project screen makes it.
@@ -328,6 +364,45 @@ $stateLook = @{
 # --- state ---------------------------------------------------------------------------------------------
 
 $script:envs = @(Load-Environments)
+# Each environment's saved answers: complete (a start asks nothing: one summary, one confirmation) or what is open.
+# From azure-setup.ps1 -Validate -NoBuild -Json (offline, no Azure), run in the background; empty until it ends.
+$script:ready = @{}
+$script:readyProc = $null
+function Start-Readiness {
+    if (-not $map -or ($script:readyProc -and -not $script:readyProc.HasExited)) { return }
+    if (-not @($script:envs | Where-Object { $_.Saved }).Count) { $script:ready = @{}; return }
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = (Get-Process -Id $PID).Path
+    $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Engine`" -Validate -NoBuild -Json"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.CreateNoWindow = $true
+    $psi.WorkingDirectory = (Split-Path $infra -Parent)
+    try {
+        $p = [Diagnostics.Process]::Start($psi)
+        $p.StandardInput.Close()
+        $script:readyOut = $p.StandardOutput.ReadToEndAsync()
+        $script:readyErr = $p.StandardError.ReadToEndAsync()
+        $script:readyProc = $p
+    } catch { return }
+    # The test harness waits for it: its frames are the same every time.
+    if ($harness) { $p.WaitForExit(); Update-Readiness }
+}
+function Update-Readiness {
+    if (-not $script:readyProc -or -not $script:readyOut.IsCompleted) { return }
+    $script:readyProc = $null
+    $j = $null
+    try { $j = $script:readyOut.Result | ConvertFrom-Json } catch { return }
+    $r = @{}
+    if ($j -and $j.environments) {
+        foreach ($p in $j.environments.PSObject.Properties) { $r[$p.Name] = [pscustomobject]@{ Complete = [bool]$p.Value.complete; Missing = @($p.Value.missing | Where-Object { $_ }) } }
+    }
+    $script:ready = $r
+    $script:dirty = $true
+}
 $script:envIndex = 0
 for ($i = 0; $i -lt $script:envs.Count; $i++) { if ($Environment -and $script:envs[$i].Abbr -eq $Environment) { $script:envIndex = $i } }
 if (-not $Environment) { for ($i = $script:envs.Count - 1; $i -ge 0; $i--) { if ($script:envs[$i].Saved) { $script:envIndex = $i } } }
@@ -582,6 +657,7 @@ function Update-Run {
         $run.Ask = $null
         if (-not $run.Summary) { Add-Log 'end' '  ! ' $st.warn "The setup ended (exit code $($run.Code))." $st.warn }
         $script:envs = @(Load-Environments)
+        Start-Readiness
         $changed = $true
     }
     if ($changed) { $script:dirty = $true }
@@ -677,6 +753,16 @@ function Get-EnvDetails($Env, [int]$Width) {
         if ($from.Count) { $head += (S "; d or s can copy $($from -join ' or ')'s answers" $st.muted) }
     }
     [void]$lines.Add($head)
+    $rd = $script:ready[$Env.Abbr]
+    if ($s -and $rd) {
+        if ($rd.Complete) { [void]$lines.Add(@((S " $($g.check) " $st.ok), (S "answers complete: s shows the summary, then type " $st.muted), (S "start $($Env.Abbr)" $st.accent))) }
+        else {
+            $first = @($rd.Missing | Select-Object -First 3 | ForEach-Object { ([string]$_ -split ':')[0] })
+            $more = ''
+            if ($rd.Missing.Count -gt 3) { $more = ", $([string]$g.ell)" }
+            [void]$lines.Add(@((S " ! " $st.warn), (S "$($rd.Missing.Count) answers open: $($first -join ', ')$more" $st.warn), (S "  (s asks them; or -Validate)" $st.muted)))
+        }
+    }
     [void]$lines.Add(@())
     if ($s) {
         $branch = [string]$s.branch
@@ -751,7 +837,10 @@ function Draw-Home([int]$W, [int]$H) {
         $abbrStyle = $st.muted
         if ($e.Saved) { $abbrStyle = $st.bold }
         if ($i -eq $script:envIndex -and $script:focus -eq 'env') { $bg[$left.Count] = $st.sel }
-        [void]$left.Add(@((S " $mark" $st.accent), (S "$($look[0]) " $look[1]), (S (Pad $e.Abbr 6) $abbrStyle), (S $e.Full $st.muted)))
+        $envRow = @((S " $mark" $st.accent), (S "$($look[0]) " $look[1]), (S (Pad $e.Abbr 6) $abbrStyle), (S $e.Full $st.muted))
+        $rd = $script:ready[$e.Abbr]
+        if ($e.Saved -and $rd) { if ($rd.Complete) { $envRow += (S " $($g.check)" $st.ok) } else { $envRow += (S " $($rd.Missing.Count) open" $st.warn) } }
+        [void]$left.Add($envRow)
     }
     [void]$left.Add(@())
     [void]$left.Add(@((S ' ACTIONS' $st.title)))
@@ -763,15 +852,21 @@ function Draw-Home([int]$W, [int]$H) {
         if ($a.Danger) { $style = $st.err }
         if ($a.Saved -and -not $env.Saved) { $style = $st.faint }
         if ($i -eq $script:actionIndex -and $script:focus -eq 'action') { $bg[$left.Count] = $st.sel }
-        [void]$left.Add(@((S " $mark" $st.accent), (S $a.Key $st.key), (S "  $($a.Label)" $style)))
+        $label = $a.Label
+        $rd = $script:ready[$env.Abbr]
+        if ($a.Mode -eq 'Start' -and $env.Saved -and $rd -and $rd.Complete) { $label = "start $($env.Abbr)" }
+        [void]$left.Add(@((S " $mark" $st.accent), (S $a.Key $st.key), (S "  $label" $style)))
     }
     [void]$left.Add(@())
     $tok = 'off'
     if ($script:refreshToken) { $tok = 'on' }
     [void]$left.Add(@((S '   t' $st.key), (S '  refresh token: ' $st.muted), (S $tok $st.accent)))
     $a = $actions[$script:actionIndex]
+    $about = $a.About
+    $rd = $script:ready[$env.Abbr]
+    if ($a.Mode -eq 'Start' -and $env.Saved -and $rd -and $rd.Complete) { $about = "the answers of $($env.Abbr) are complete: one summary, then type ``start $($env.Abbr)``; nothing else is asked" }
     [void]$left.Add(@())
-    foreach ($l in (Wrap $a.About ($Lw - 4))) { [void]$left.Add(@(S "   $l" $st.muted)) }
+    foreach ($l in (Wrap $about ($Lw - 4))) { [void]$left.Add(@(S "   $l" $st.muted)) }
     $right = Get-EnvDetails $env ($W - $Lw - 3)
     $bodyRows = $H - 3
     if ($script:message) { $bodyRows-- }
@@ -1492,10 +1587,12 @@ try {
         [Console]::Out.Write("$E[?1049h$E[?25l$E[2J")
     }
     $size = Get-Size
+    Start-Readiness
     $lastSpin = [Diagnostics.Stopwatch]::StartNew()
     $limit = [Diagnostics.Stopwatch]::StartNew()
     while (-not $script:quit) {
         if ($script:run -and $script:screen -eq 'run') { Update-Run }
+        Update-Readiness
         if ($harness) {
             $k = Next-TestKey
             if ($k) { On-Key $k }

@@ -94,6 +94,9 @@ function Get-OutJson([string]$Out) {
     return ($Out | ConvertFrom-Json)
 }
 
+# The workflows again after a test took an environment's answers away (its branch leaves the triggers).
+function Update-Generated { Invoke-Kit $shop @('-Quiet') -Script 'infra\generate.ps1' | Out-Null }
+
 # A project with the kit and a GitHub remote (the default repository), its map made from a spec.
 function New-Project([string]$Name, [string]$Spec) {
     $dir = Join-Path $work $Name
@@ -151,6 +154,7 @@ Test-That '-Answers without -From: defaults written, exit 3 with what only a per
     foreach ($d in @($map.resources | Where-Object { $_.admin })) { if ($missing -notmatch [regex]::Escape([string]$d.admin.answer)) { return "missing doesn't list $($d.admin.answer)" } }
     if ($missing -match '(?m)^(names\.|repo)') { return "a default was not filled in: $missing" }
     Remove-Item (Join-Path $shop 'infra\environments\stag.json')
+    Update-Generated
 }
 Test-That 'a spec with environments: -Init writes complete answers' {
     $spec = Read-JsonFile (Join-Path $repo 'examples\spec.example.json')
@@ -300,6 +304,197 @@ Test-That '-Confirm without -PlanHash: refused (exit 2), no Azure call' {
     $r = Invoke-Kit $shop @('-Start', '-Environment', 'test', '-Confirm', 'start test')
     if ($r.Code -ne 2) { return "exit $($r.Code), expected 2" }
     if ($r.Calls.Count) { return "called: $($r.Calls -join ' | ')" }
+}
+
+Write-Host 'Deploy workflows' -ForegroundColor Cyan
+$prodFile = Join-Path $shop 'infra\environments\prod.json'
+Test-That 'default branches: stag staging, prod production (-Answers)' {
+    $r = Invoke-Kit $shop @('-Answers', '-Environment', 'stag', '-Json')
+    $stagFile = Join-Path $shop 'infra\environments\stag.json'
+    try {
+        if ((Read-JsonFile $stagFile).branch -ne 'staging') { return "stag: $((Read-JsonFile $stagFile).branch)" }
+    } finally { Remove-Item $stagFile -ErrorAction SilentlyContinue; Update-Generated }
+    $prodGiven = [ordered]@{}; foreach ($k in $given.Keys) { if ($k -ne 'branch') { $prodGiven[$k] = $given[$k] } }
+    $prodGivenFile = Join-Path $work 'given-prod.json'
+    Write-JsonFile $prodGivenFile $prodGiven
+    $r = Invoke-Kit $shop @('-Answers', '-Environment', 'prod', '-From', $prodGivenFile)
+    if ($r.Code -ne 0) { return "prod: exit $($r.Code): $($r.Out)" }
+    if ((Read-JsonFile $prodFile).branch -ne 'production') { return "prod: $((Read-JsonFile $prodFile).branch)" }
+}
+Test-That 'one workflow per app, triggered by every environment''s branch' {
+    $deploys = @($map.resources | Where-Object { $_.deploy -and $_.deploy.workflow })
+    if (-not $deploys.Count) { return 'the demo has no deploy workflow' }
+    foreach ($d in $deploys) {
+        $f = Join-Path $shop ".github\workflows\$($d.deploy.workflow)"
+        if (-not (Test-Path $f)) { return "no .github/workflows/$($d.deploy.workflow)" }
+        $line = @(Get-Content $f -Encoding UTF8 | Where-Object { $_ -match '^\s+branches:' }) | Select-Object -First 1
+        if ($line -notmatch "'production'" -or $line -notmatch "'test'") { return "$($d.deploy.workflow): $line" }
+    }
+}
+Test-That 'route.ps1: each branch to its environment, a manual run''s choice first' {
+    foreach ($case in @(@('test', '', 'test'), @('production', '', 'production'), @('feature/x', '', ''), @('feature/x', 'test', 'test'))) {
+        $routeArgs = @('-Branch', $case[0])
+        if ($case[1]) { $routeArgs += @('-Chosen', $case[1]) }
+        $r = Invoke-Kit $shop $routeArgs -Script 'infra\route.ps1'
+        if ($r.Out.Trim() -ne "environment=$($case[2])") { return "branch $($case[0]), chosen '$($case[1])': $($r.Out.Trim())" }
+    }
+}
+Test-That 'two environments on one branch: -Validate exit 3, generate.ps1 warns' {
+    $keep = [IO.File]::ReadAllText($prodFile)
+    $a = $keep | ConvertFrom-Json
+    $a.branch = 'test'
+    Write-JsonFile $prodFile $a
+    try {
+        $r = Invoke-Kit $shop @('-Validate', '-Environment', 'prod', '-Json')
+        if ($r.Code -ne 3) { return "exit $($r.Code), expected 3" }
+        if (-not @((Get-OutJson $r.Out).environments.prod.missing | Where-Object { $_ -match '^branch: test deploys to test' }).Count) { return "not listed: $($r.Out)" }
+        $g = Invoke-Kit $shop @() -Script 'infra\generate.ps1'
+        if ($g.Out -notmatch 'branch test deploys to prod and test|branch test deploys to test and prod') { return "no warning: $($g.Out)" }
+    } finally { [IO.File]::WriteAllText($prodFile, $keep, $utf8) }
+}
+
+Write-Host 'lazybicep -Project' -ForegroundColor Cyan
+Test-That 'from another folder: the project''s own kit opens, start test offered, no Azure call' {
+    $frames = Join-Path $work 'frames.txt'
+    $r = Invoke-Kit $work @('-Project', $shop, '-Environment', 'test', '-Keys', 'snap', '-Frames', $frames) -Script (Join-Path $repo 'infra\lazybicep.ps1')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    $screen = [IO.File]::ReadAllText($frames)
+    if ($screen -notmatch [regex]::Escape([string]$map.project.name)) { return "not the project's screen: $screen" }
+    if ($screen -notmatch 's  start test') { return "start test not offered: $screen" }
+    if ($screen -notmatch 'answers complete') { return "the answers' state isn't shown: $screen" }
+    if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
+}
+Test-That 'a folder without LazyBicep: exit 2 with how to add it' {
+    $empty = Join-Path $work 'no-kit'
+    New-Item -ItemType Directory -Force -Path $empty | Out-Null
+    $r = Invoke-Kit $work @('-Project', $empty) -Script (Join-Path $repo 'infra\lazybicep.ps1')
+    if ($r.Code -ne 2) { return "exit $($r.Code), expected 2" }
+    if (($r.Out + $r.Err) -notmatch 'initintoproject') { return "no hint: $($r.Out)" }
+}
+
+Write-Host 'Import from Bicep' -ForegroundColor Cyan
+# A project with the kit and its own template (tests/fixtures/bicep) in infra/, no map yet.
+$fixture = Join-Path $PSScriptRoot 'fixtures\bicep'
+function Get-TreeHashes([string]$Dir) { return (@(Get-ChildItem $Dir -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName.Substring($Dir.Length))=$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)" }) -join ';') }
+$fixtureHashes = Get-TreeHashes $fixture
+function New-BicepProject([string]$Name) {
+    $dir = Join-Path $work $Name
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir 'infra') | Out-Null
+    Copy-Item -Path (Join-Path $repo 'infra\*') -Destination (Join-Path $dir 'infra') -Recurse -Force
+    foreach ($f in @('infra.map.json', 'main.bicep')) { Remove-Item (Join-Path $dir "infra\$f") -ErrorAction SilentlyContinue }
+    Remove-Item (Join-Path $dir 'infra\environments') -Recurse -ErrorAction SilentlyContinue
+    Copy-Item -Path (Join-Path $fixture '*') -Destination (Join-Path $dir 'infra') -Recurse -Force
+    & git -C $dir init -q 2>$null
+    & git -C $dir remote add origin https://github.com/contoso/shop.git 2>$null
+    return $dir
+}
+Test-That '-Init -ImportBicep -Out: only the spec (every environment''s names), nothing else written' {
+    $dir = New-BicepProject 'bicep-out'
+    $r = Invoke-Kit $dir @('-Init', '-ImportBicep', 'infra\main.bicep', '-Out', 'spec.json')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    if ($r.Calls.Count) { return "az/gh called: $($r.Calls -join ' | ')" }
+    if ((Test-Path (Join-Path $dir 'infra\infra.map.json')) -or (Test-Path (Join-Path $dir 'infra\original')) -or (Test-Path (Join-Path $dir 'infra\new-kinds.md'))) { return 'more than the spec was written into infra/' }
+    if (-not (Test-Path (Join-Path $dir 'spec.new-kinds.md'))) { return 'no prompts next to the spec' }
+    $spec = Read-JsonFile (Join-Path $dir 'spec.json')
+    if ($spec.environments.test.names.api -ne 'contoso-shop-api-apiapp-test' -or $spec.environments.prod.names.api -ne 'contoso-shop-api-apiapp-prod') { return "names: $($spec.environments | ConvertTo-Json -Depth 5 -Compress)" }
+    if (-not @($spec.missing | Where-Object { $_.type -eq 'Microsoft.Cache/redis' }).Count) { return 'Redis not reported as missing' }
+}
+$bicepProject = New-BicepProject 'bicep'
+$bicepRun = Invoke-Kit $bicepProject @('-Init', '-ImportBicep', 'infra\main.bicep')
+Test-That '-Init -ImportBicep: the map with the kinds and connections, offline' {
+    if ($bicepRun.Code -ne 1) { return "exit $($bicepRun.Code), expected 1 (answers open): $($bicepRun.Out) $($bicepRun.Err)" }
+    if ((Get-Writes $bicepRun.Calls).Count -or @($bicepRun.Calls | Where-Object { $_ -match '^gh ' }).Count) { return "writes or gh: $($bicepRun.Calls -join ' | ')" }
+    $m = Read-JsonFile (Join-Path $bicepProject 'infra\infra.map.json')
+    $kinds = @($m.resources | ForEach-Object { $_.kind })
+    foreach ($k in @('appService', 'appServicePlan', 'sqlServer', 'sqlDatabase', 'keyVault', 'storage', 'storageQueue')) { if ($kinds -notcontains $k) { return "no $k in $($kinds -join ', ')" } }
+    $c = @($m.connections | ForEach-Object { "$($_.from)>$($_.to):$($_.kind)" })
+    foreach ($want in @('api>db:sql', 'api>vault:role', 'api>storage:role', 'api>plan:host')) { if ($c -notcontains $want) { return "no $want in $($c -join ', ')" } }
+}
+Test-That '-Init -ImportBicep: each environment''s names and sizes from its parameter file' {
+    $prod = Read-JsonFile (Join-Path $bicepProject 'infra\environments\prod.json')
+    $test = Read-JsonFile (Join-Path $bicepProject 'infra\environments\test.json')
+    if ($prod.names.api -ne 'contoso-shop-api-apiapp-prod' -or $test.names.api -ne 'contoso-shop-api-apiapp-test') { return "api: $($prod.names.api) / $($test.names.api)" }
+    if ($prod.names.db -ne 'contoso-shop-sqldb-prod' -or $test.names.vault -ne 'contoso-shop-kv-test') { return 'db/vault names' }
+    if ($prod.planSku -ne 'P1v3' -or $test.planSku -ne 'B1' -or $prod.dbSku -ne 'S0') { return "sizes: $($prod.planSku) $($test.planSku) $($prod.dbSku)" }
+    if ($prod.location -ne 'westeurope') { return "location $($prod.location)" }
+}
+Test-That '-Init -ImportBicep: what only Azure knows stays open (bicepOpen, -Validate), an unknown type gets a prompt' {
+    $prod = Read-JsonFile (Join-Path $bicepProject 'infra\environments\prod.json')
+    $test = Read-JsonFile (Join-Path $bicepProject 'infra\environments\test.json')
+    if (-not @($prod.bicepOpen | Where-Object { $_ -like 'names.storage*' }).Count -or -not @($test.bicepOpen | Where-Object { $_ -like 'location*' }).Count) { return "bicepOpen: $($prod.bicepOpen) / $($test.bicepOpen)" }
+    $v = Invoke-Kit $bicepProject @('-Validate', '-Environment', 'prod', '-NoBuild', '-Json')
+    if ($v.Code -ne 3) { return "-Validate exit $($v.Code), expected 3" }
+    if (-not @((Get-OutJson $v.Out).environments.prod.missing | Where-Object { $_ -match '^bicepOpen: names\.storage' }).Count) { return "-Validate doesn't list it: $($v.Out)" }
+    $prompts = Join-Path $bicepProject 'infra\new-kinds.md'
+    if (-not (Test-Path $prompts) -or [IO.File]::ReadAllText($prompts) -notmatch 'Microsoft\.Cache/redis') { return 'no prompt for Microsoft.Cache/redis' }
+}
+Test-That '-Init -ImportBicep: the template kept in infra/original/ byte for byte, the fixture unchanged' {
+    $orig = Join-Path $bicepProject 'infra\original'
+    if ((Get-TreeHashes $orig) -ne $fixtureHashes) { return "infra/original/ differs: $(Get-TreeHashes $orig)" }
+    if ((Get-TreeHashes $fixture) -ne $fixtureHashes) { return 'the fixture changed' }
+}
+Test-That 'import-bicep: a looped module, two uniqueString names, a folder with a space' {
+    $dir = Join-Path $work 'with space'
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir 'mods') | Out-Null
+    $main = @(
+        "param env string = 'prod'",
+        "param unused string = 'x'",
+        "resource logs 'Microsoft.Storage/storageAccounts@2023-05-01' = {",
+        "  name: 'st`${uniqueString(resourceGroup().id, 'logs')}'",
+        "  location: 'westeurope'",
+        "  kind: 'StorageV2'",
+        "  sku: { name: 'Standard_GRS' }",
+        "}",
+        "resource data 'Microsoft.Storage/storageAccounts@2023-05-01' = {",
+        "  name: 'st`${uniqueString(resourceGroup().id)}'",
+        "  location: 'westeurope'",
+        "  kind: 'StorageV2'",
+        "  sku: { name: 'Standard_LRS' }",
+        "}",
+        "module apps 'mods/app.bicep' = [for n in ['shop', 'admin']: {",
+        "  name: 'app-`${n}'",
+        "  params: { name: 'acme-`${n}-app-`${env}' }",
+        "}]")
+    $app = @(
+        "param name string",
+        "resource app 'Microsoft.Web/sites@2023-12-01' = {",
+        "  name: name",
+        "  location: 'westeurope'",
+        "  kind: 'app,linux'",
+        "  properties: {}",
+        "}")
+    [IO.File]::WriteAllText((Join-Path $dir 'main.bicep'), ($main -join "`n"), $utf8)
+    [IO.File]::WriteAllText((Join-Path $dir 'mods\app.bicep'), ($app -join "`n"), $utf8)
+    $out = Join-Path $work 'space-spec.json'
+    $r = Invoke-Kit $shop @('-Path', (Join-Path $dir 'main.bicep'), '-Out', $out) -Script 'infra\import-bicep.ps1'
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    $spec = Read-JsonFile $out
+    $sites = @($spec.resources | Where-Object { $_.kind -eq 'appService' })
+    if ($sites.Count -ne 2) { return "looped module: $($sites.Count) apps" }
+    $stores = @($spec.resources | Where-Object { $_.kind -eq 'storage' })
+    if ($stores.Count -ne 2) { return "uniqueString names: $($stores.Count) storage accounts" }
+    $sizes = @($spec.environments.prod.sizes.PSObject.Properties | ForEach-Object { [string]$_.Value } | Sort-Object)
+    if (($sizes -join ',') -notmatch 'Standard_GRS' -or ($sizes -join ',') -notmatch 'Standard_LRS') { return "sizes: $($sizes -join ',')" }
+}
+Test-That '-Init -SpecFile over a template of your own (infra/main.bicep): refused, the template unchanged' {
+    $dir = New-BicepProject 'bicep-spec'
+    $spec = Join-Path $work 'bicep-spec.json'
+    $o = Invoke-Kit $dir @('-Init', '-ImportBicep', 'infra\main.bicep', '-Out', $spec)
+    if ($o.Code -ne 0) { return "-Out exit $($o.Code)" }
+    $before = (Get-FileHash (Join-Path $dir 'infra\main.bicep')).Hash
+    $r = Invoke-Kit $dir @('-Init', '-SpecFile', $spec)
+    if ((Get-FileHash (Join-Path $dir 'infra\main.bicep')).Hash -ne $before) { return 'infra/main.bicep was overwritten' }
+    if (($r.Out + $r.Err) -notmatch "wasn't made by generate\.ps1") { return "no reason: $($r.Out) $($r.Err)" }
+}
+Test-That '-Init -ImportBicep with infra/original/ there: stops, nothing written' {
+    $dir = New-BicepProject 'bicep-again'
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir 'infra\original') | Out-Null
+    $r = Invoke-Kit $dir @('-Init', '-ImportBicep', 'infra\main.bicep')
+    if ($r.Code -eq 0 -or $r.Code -eq 1) { return "exit $($r.Code)" }
+    if (Test-Path (Join-Path $dir 'infra\infra.map.json')) { return 'a map was written' }
+    if (@(Get-ChildItem (Join-Path $dir 'infra\original')).Count) { return 'infra/original/ was written to' }
+    if (Test-Path (Join-Path $dir 'infra\new-kinds.md')) { return 'infra/new-kinds.md was written' }
+    if (($r.Out + $r.Err) -notmatch 'infra/original/ is there already') { return "no reason: $($r.Out) $($r.Err)" }
 }
 
 # -------------------------------------------------------------------------------------------------------------

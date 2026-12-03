@@ -6,6 +6,7 @@
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
+    "bicepOpen": { "type": "array", "items": { "type": "string" }, "description": "Written by -Init -ImportBicep: answers only Azure knows (a name made with uniqueString, a region from the resource group). They have the kit's default; put the real value, then take the entry out. While one is here the answers are incomplete." },
     "imported": { "type": "string", "description": "Written by an import (connect): the names are Azure's, not confirmed yet. Remove it once checked; while it is there the answers are incomplete." },
     "subscriptionId": { "type": "string", "format": "uuid", "pattern": "^[0-9a-fA-F-]{36}$", "description": "The subscription (az account list --query [].id)." },
     "tenantId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$", "description": "Optional: the subscription's tenant; a start stops when the subscription is in another one." },

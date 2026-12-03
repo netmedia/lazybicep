@@ -4,7 +4,7 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.3.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.3.1) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
@@ -108,7 +108,9 @@ The update replaces only the files `kit.json` lists; the map, `naming.json`, `en
 
 ## The terminal UI
 
-Start it from the project root with `.\lazybicep.exe` (or `.\infra\lazybicep.ps1 -Environment test` to preselect an environment). The UI does no work itself: it runs `azure-setup.ps1 -Ui`, so the UI and the scripts always behave the same.
+Start it from the project root with `.\lazybicep.exe` (or `.\infra\lazybicep.ps1 -Environment test` to preselect an environment), or from anywhere with `lazybicep.exe -Project <folder>`: it opens that project's `infra\` and runs the project's own kit from its root. The UI does no work itself: it runs `azure-setup.ps1 -Ui`, so the UI and the scripts always behave the same.
+
+On Home, each environment with saved answers shows **✓** when they are complete or **N open** when not (checked offline with `-Validate -NoBuild`). For a complete one the Start action reads **start <env>**: one summary, then you type `start <env>`, and nothing else is asked.
 
 | Screen | What you see | Keys |
 | --- | --- | --- |
@@ -172,7 +174,7 @@ Each scenario below gives the UI path and the equivalent script command. Nothing
 
 ### 1. Start the map of a new project
 
-After `initintoproject`, open the UI (`.\lazybicep.exe`) and press `n`, or run `.\infra\azure-setup.ps1 -Init`. It first asks how to find the resources. All four routes then ask the project name, the name prefix (`client-project`, e.g. `contoso-shop`), the region and the deployment name, and finish by writing `infra.map.json` and `naming.json` and generating `main.bicep`.
+After `initintoproject`, open the UI (`.\lazybicep.exe`) and press `n`, or run `.\infra\azure-setup.ps1 -Init`. It first asks how to find the resources. Every route then asks the project name, the name prefix (`client-project`, e.g. `contoso-shop`), the region and the deployment name, and finish by writing `infra.map.json` and `naming.json` and generating `main.bicep`.
 
 **1a. Analyze the solution** — best for a codebase that is not yet in Azure.
 
@@ -229,6 +231,19 @@ Start from `examples/spec.example.json` in the LazyBicep repo or from `analyze.p
   ]
 }
 ```
+
+**1e. Import a Bicep template** — for a project that has its own `main.bicep` already.
+
+```powershell
+.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep                  # the map and every environment's answers
+.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep -Out spec.json   # only the spec, to read first
+```
+
+Offline: it compiles the template with the Bicep CLI (modules too), reads its parameter files (`main.test.bicepparam`, `prod.parameters.json`, `parameters.stag.json`...; the environment comes from the file name) and works out every resource of every environment. The same rules as 1b then make the map: kinds, sizes, the apps' settings (what they use, by host name), identities and role assignments. Each environment gets its answers file with its own names and sizes.
+
+- **What only Azure knows** (a name built with `uniqueString`, a region taken from the resource group) gets the kit's default and is listed in the answers' `bicepOpen`; the environment stays open (`-Validate`, Home) until you put the real value into `environments\<env>.json` and take the entry out.
+- **Types the catalog lacks** (Redis, Cosmos DB...) are listed and get a prompt in `infra\new-kinds.md` (scenario 14).
+- **Your template stays.** A template at `infra\main.bicep` is copied with its modules and parameter files to `infra\original\` first, because the kit generates its own `main.bicep` there. Delete `infra\original\` once the first start shows no surprises.
 
 Commit `infra\` once the map exists.
 
@@ -372,6 +387,7 @@ Takes it out of the map along with everything that refers to it (settings, roles
 
 Each app's `deploy` block in the map says which folder, from which branch, is published where. `generate.ps1` turns it into `.github/workflows/<workflow>` (App Service .NET, Static Web App, Function App, Container App templates; a container app's workflow is in scenario 10).
 
+- **One branch per environment.** By default `prod` deploys from `production`, `stag` from `staging`, `test` from `test`, `dev` from `develop` and `accp` from `acceptance`; an environment's answers (`branch`) or `naming.json`'s `branches` can say otherwise. Every app has one workflow for all environments, and two environments can't share a branch (`-Validate` reports it).
 - **Push to an environment's deploy branch** → the workflow runs, `route.ps1` maps the branch to the environment, it signs in with OIDC (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` from the GitHub environment) and deploys to `AZURE_<KEY>_NAME`.
 - **Manual run** — pick the environment in the workflow's input.
 - Triggers: changes under the app's `source` folder plus any extra `paths`. With `everyBranch`, tests run on every branch but deploys still only from environment branches.
@@ -485,12 +501,14 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Add kit to project | `<LazyBicep>\initintoproject.exe <project>\infra` | — |
 | Update kit | `<LazyBicep>\initintoproject.ps1 <project>\infra -Update` | — |
 | New project map | `.\infra\azure-setup.ps1 -Init [-Analyze \| -Import -ResourceGroup <rg> \| -SpecFile spec.json]` | `n` |
+| New map from a Bicep template | `.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep [-Out spec.json]` | — |
+| Open another project | `lazybicep.exe -Project <folder>` | — |
 | Preview analysis | `.\infra\analyze.ps1 [-Out spec.json]` | — |
 | Preview import | `.\infra\import.ps1 -ResourceGroup <rg> -List` | — |
 | Dry run | `.\infra\azure-setup.ps1 -DryRun -Environment <env>` | `d` |
 | Create / update env | `.\infra\azure-setup.ps1 -Start -Environment <env>` | `s` |
 | Prepare answers (no run) | `.\infra\azure-setup.ps1 -Answers -Environment <env> [-From <file>]` | — |
-| Check answers offline | `.\infra\azure-setup.ps1 -Validate [-Environment <env> \| -All]` | — |
+| Check answers offline | `.\infra\azure-setup.ps1 -Validate [-Environment <env> \| -All] [-NoBuild]` | Home: ✓ / N open |
 | Only the summary | `.\infra\azure-setup.ps1 -SummaryOnly -Environment <env> [-Json]` | — |
 | Start a read plan | `.\infra\azure-setup.ps1 -Start -Environment <env> -Confirm "start <env>" -PlanHash <hash>` | — |
 | Check drift | `.\infra\azure-setup.ps1 -Check -Environment <env>` | `c` |

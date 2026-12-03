@@ -137,6 +137,15 @@ With -Init -Import: the resource groups to import from (comma-separated); asked 
 With -Init: a spec file with the project and its resources (infra/LAZYBICEP.md, "A new project"); no
 questions.
 
+.PARAMETER ImportBicep
+With -Init: the project's own Bicep template (main.bicep or its folder; infra/import-bicep.ps1, offline): its
+resources, connections and each environment's names (from its parameter files) become the map and the
+environments' answers, without questions. A template at infra/main.bicep is copied to infra/original/ first;
+the template itself is never changed. Kinds the catalog lacks get a prompt in infra/new-kinds.md.
+
+.PARAMETER Out
+With -Init -ImportBicep: only writes the spec there (nothing else); -Init -SpecFile <it> makes the map.
+
 .PARAMETER Answers
 Writes an environment's answers (infra/environments/<env>.json) without a run: its own answers, then -From's,
 then the defaults (names by the naming rules, the map's sizes and choices). Lists what is still open; exit 0
@@ -173,6 +182,10 @@ With -Validate, -Answers or -SummaryOnly: only JSON on standard output.
 
 .PARAMETER NoColor
 The summary without colour (also when the output is redirected).
+
+.PARAMETER NoBuild
+With -Validate: the map and the answers only, without generate.ps1 -Check and the Bicep CLI (fast; lazybicep's
+Home shows each environment's answers with it).
 
 .PARAMETER Help
 Shows this help.
@@ -232,6 +245,8 @@ param(
     [switch]$Import,
     [string[]]$ResourceGroup,
     [string]$SpecFile,
+    [string]$ImportBicep,
+    [string]$Out,
     # Prepared answers (infra/LAZYBICEP.md, "Prepared answers"): written without a run, checked offline, started
     # with one summary and one confirmation.
     [switch]$Answers,
@@ -243,7 +258,8 @@ param(
     [string[]]$Confirm,
     [string]$PlanHash,
     [switch]$Json,
-    [switch]$NoColor
+    [switch]$NoColor,
+    [switch]$NoBuild
 )
 
 # --- Netmedia: who made it, how to use it ---------------------------------------------------------------
@@ -334,12 +350,15 @@ function Show-Usage {
     & $d '    offers to DELETE it from Azure (no by default; per environment its exact name'
     & $d '    typed, "delete prod" too for production; only what the setup made).'
     & $y '  -Init  [-Analyze | -Import [-ResourceGroup <rg>,...]]  [-SpecFile <spec.json>]'
+    & $y '  -Init  -ImportBicep <main.bicep | folder>  [-Out <spec.json>]'
     & $d '    Starts the map of a new project (an empty instance). Asks first: analyze the'
     & $d '    solution (infra/analyze.ps1 suggests the apps, databases, Service Bus, storage,'
     & $d '    Key Vault, Application Insights), import from Azure (infra/import.ps1: pick'
     & $d '    resource groups and resources; their real names become the environment''s'
     & $d '    answers), or add the resources by hand. Each suggestion is offered, then the'
     & $d '    usual questions. -Analyze / -Import: without asking. A spec file answers all.'
+    & $d '    -ImportBicep: the map and every environment''s answers from the project''s own'
+    & $d '    Bicep template and its parameter files (offline; -Out: only the spec).'
     Write-Host ''
     & $b 'OPTIONS'
     & $y '  -Environment <env>'
@@ -379,6 +398,9 @@ function Show-Usage {
     Write-Host ''
     & $g '  # A new project from what is in Azure already'
     & $g '  .\infra\azure-setup.ps1 -Init -Import -ResourceGroup contoso-shop-resgr-prod'
+    Write-Host ''
+    & $g '  # A new project from its own Bicep template'
+    & $g '  .\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep'
     Write-Host ''
     & $g '  # A new project from a spec file'
     & $g '  .\infra\azure-setup.ps1 -Init -SpecFile spec.json'
@@ -968,6 +990,21 @@ $script:subs = [ordered]@{}
 function Get-Sub([string]$Type) {
     if ($script:subs.Contains($Type)) { return [string]$script:subs[$Type] }
     return ''
+}
+# The branch that deploys to an environment by default (infra/LAZYBICEP.md, "Deploy workflows"): naming.json's
+# "branches" when the project has them, else the kit's; '-' (manual runs only) for an environment without one.
+$script:defaultBranches = @{ prod = 'production'; stag = 'staging'; test = 'test'; dev = 'develop'; accp = 'acceptance' }
+function Get-DefaultBranch([string]$Env) {
+    if ($naming.branches -and $naming.branches.PSObject.Properties[$Env]) { return [string]$naming.branches.$Env }
+    if ($script:defaultBranches.ContainsKey($Env)) { return [string]$script:defaultBranches[$Env] }
+    return '-'
+}
+# The environments (other than $Env) whose saved answers deploy from $Branch.
+function Get-BranchOwners([string]$Env, [string]$Branch) {
+    if (-not $Branch -or $Branch -eq '-') { return @() }
+    return @(Get-ChildItem (Join-Path $infra 'environments') -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -ne $Env } | Where-Object {
+            $b = $null; try { $b = [string](Get-Content $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json).branch } catch { }
+            $b -eq $Branch } | ForEach-Object { $_.BaseName })
 }
 function Get-SavedSub([string]$Type) {
     if ($script:saved -and $script:saved.subs -and $script:saved.subs.$Type) { return [string]$script:saved.subs.$Type }
@@ -2708,7 +2745,7 @@ function Copy-Answers($Source, [string]$From, [string]$To) {
         else {
             $moved = [regex]::Replace($branch, "(?<=^|[/_.-])$([regex]::Escape($fromFull))(?=$|[/_.-])", $toFull)
             if ($moved -eq $branch) { $moved = [regex]::Replace($branch, "(?<=^|[/_.-])$([regex]::Escape($From))(?=$|[/_.-])", $To) }
-            if ($moved -ne $branch) { $copy.branch = $moved } else { $copy.branch = '-'; $script:copyBranch = '' }
+            if ($moved -ne $branch) { $copy.branch = $moved } else { $copy.branch = Get-DefaultBranch $To; if ($copy.branch -eq '-') { $script:copyBranch = '' } }
         }
     }
     return $copy
@@ -4011,6 +4048,14 @@ function Write-ImportedEnvironment($Import) {
 # spec.json, see infra/LAZYBICEP.md), then the map and main.bicep.
 function Invoke-Init {
     Say 'New project: asks its name and prefix, then its resources (suggested by an analysis of the solution, or from the catalog by hand); writes infra.map.json and generates main.bicep. Nothing in Azure changes yet.' 'Cyan'
+    if ($ImportBicep -and $SpecFile) { throw '-ImportBicep makes the spec: give -ImportBicep or -SpecFile, not both.' }
+    if ($Out -and -not $ImportBicep) { throw '-Out goes with -Init -ImportBicep (the spec it writes).' }
+    # -ImportBicep -Out: the spec only, to read before -Init -SpecFile.
+    if ($ImportBicep -and $Out) {
+        & (Join-Path $infra 'import-bicep.ps1') -Path $ImportBicep -Out $Out
+        Ok "$Out written: read it, then .\infra\azure-setup.ps1 -Init -SpecFile $Out"
+        return 0
+    }
     if ($map) { throw 'infra/infra.map.json exists already: -AddResource adds to it (or move it away to start over).' }
     $script:namingChanged = $true
     $p = $null
@@ -4021,9 +4066,21 @@ function Invoke-Init {
         $p = $script:specData.project
         Note "from $SpecFile"
     }
+    if ($ImportBicep) {
+        Head 'Bicep template'
+        # Offline: bicep build, the parameter files, infra/import.ps1 on what the template makes (no Azure).
+        $script:specData = & (Join-Path $infra 'import-bicep.ps1') -Path $ImportBicep -CopyOriginal -PassThru
+        $script:auto = $true
+        $p = $script:specData.project
+        $b = $script:specData.bicep
+        Note "from $($b.template)   (environments: $((@($b.parameterFiles.PSObject.Properties | ForEach-Object { "$($_.Name) <- $($_.Value)" })) -join ', '))"
+        if ($b.original) { Ok "the template is kept in $($b.original) (infra/main.bicep becomes the map's)" }
+        foreach ($m in @($script:specData.missing | Where-Object { $_ })) { Missing "no kind in the catalog for $($m.name) ($($m.type)): $(@($m.resources) -join ', '); a prompt to add it: $($script:specData.prompts)" }
+        foreach ($n in @($script:specData.notes | Where-Object { $_ })) { Note "! $n" }
+    }
     $suggested = $null
     $script:imported = $null
-    if (-not $SpecFile) {
+    if (-not $SpecFile -and -not $ImportBicep) {
         Head 'Analysis'
         $how = 'analyze'
         if ($Import) { $how = 'azure' }
@@ -4126,7 +4183,7 @@ function Invoke-Init {
         $script:defs = @($map.resources)
         foreach ($e in @($script:specData.environments.PSObject.Properties)) {
             Head "Answers of $($e.Name) (the spec's environments.$($e.Name))"
-            $open = @(Write-PreparedAnswers $e.Name $e.Value)
+            $open = @(Write-PreparedAnswers $e.Name (ConvertTo-MapAnswers $e.Value $specKeyOf))
             if ($open.Count) { foreach ($o in $open) { Missing "$($e.Name): $o" } }
             else { Ok "infra/environments/$($e.Name).json is complete: a start asks nothing" }
         }
@@ -4381,6 +4438,7 @@ function Get-AnswerQuestions([string]$Env, $Saved) {
     if (-not $v) { $p = "the branch that deploys to $($naming.environments.$Env) ('-' = manual runs only)" }
     elseif ($v -eq '-' -and $Env -eq 'prod') { $p = "$($naming.environments.$Env) deploys from a branch only (e.g. production), not '-'" }
     elseif ($v -ne '-' -and $v -notmatch '^[A-Za-z0-9._/-]+$') { $p = 'a branch name (letters, digits, . _ / -)' }
+    elseif (@(Get-BranchOwners $Env $v).Count) { $p = "$v deploys to $((@(Get-BranchOwners $Env $v)) -join ', ') already: one branch per environment (infra/route.ps1 picks the environment by the branch)" }
     Q 'branch' "Branch that deploys to $($naming.environments.$Env)" $v $p
     $v = [string](& $get 'budget')
     Q 'budget' "Monthly budget of $Env" $v $(if ($v -ne '-' -and -not ($v -match '^\d+$' -and [int64]$v -gt 0)) { "a whole amount (e.g. 150), or '-' for none" } else { '' })
@@ -4400,6 +4458,8 @@ function Get-AnswerQuestions([string]$Env, $Saved) {
 function Test-SecretKey([string]$Key) { return ($Key -match '(?i)(password|secret|token|apikey|connectionstring)' -and $Key -notmatch 'SignIn|ClientId|ObjectId') }
 function Get-AnswerProblems([string]$Env, $Saved) {
     $out = @(Get-AnswerQuestions $Env $Saved | Where-Object { $_.Problem } | ForEach-Object { if ($_.Path) { "$($_.Path): $($_.Problem)" } else { $_.Problem } })
+    # What an import from Bicep couldn't know (bicepOpen): open until a person puts the real value and takes it out.
+    if ($Saved -and $Saved.PSObject.Properties['bicepOpen']) { foreach ($o in @($Saved.bicepOpen | Where-Object { $_ })) { $out += "bicepOpen: $o; the answer has the kit's default: put the real value, then take it out of bicepOpen" } }
     if ($Saved) { foreach ($p in @($Saved.PSObject.Properties)) { if (Test-SecretKey $p.Name) { $out += "$($p.Name): looks like a secret; answers hold names only (take it out; a secret put in by hand is a name in the map)" } } }
     return $out
 }
@@ -4448,7 +4508,7 @@ function Get-DefaultAnswers([string]$Env, $Base) {
     $r = Invoke-Native 'git' @('-C', $root, 'remote', 'get-url', 'origin')
     if ($r.Code -eq 0 -and $r.Text -match 'github\.com[:/](.+?)(\.git)?$') { $remote = $Matches[1] }
     & $put 'repo' $remote
-    & $put 'branch' $(if ($Env -eq 'prod') { 'production' } else { '-' })
+    & $put 'branch' (Get-DefaultBranch $Env)
     & $put 'budget' ''
     # The resources: their choices first (a "when" depends on them), then names and sizes by the rules.
     $keep = @{ prefix = $script:prefix; envAbbr = $script:envAbbr; subs = $script:subs; choices = $script:choices }
@@ -4513,10 +4573,57 @@ function Merge-Answers($Into, $From) {
 
 # Writes the answers of $Env without a run: the file's own, then $Answers (an object), then the defaults.
 # Never calls Azure or GitHub. Returns the problems still open (-Validate's list).
+# A spec's environments.<env> keyed like the map: its resources' keys as they were added (Add-FromBlueprint may
+# give another), resourceGroup as the map's group, an app's identity (<app>Identity) with its app, and a Function
+# App's plan (extraNames: of, connection, name) as the resource that connection goes to, and the SKUs (sizes).
+function ConvertTo-MapAnswers($Answers, [hashtable]$KeyOf) {
+    if (-not $Answers -or -not $KeyOf) { return $Answers }
+    $o = [ordered]@{}
+    foreach ($p in @($Answers.PSObject.Properties)) { $o[$p.Name] = $p.Value }
+    $rgDef = @($map.resources | Where-Object { $_.ask -eq 'group' }) | Select-Object -First 1
+    $mapKey = {
+        param([string]$K)
+        if ($K -eq 'resourceGroup' -and $rgDef) { return [string]$rgDef.key }
+        if ($KeyOf.ContainsKey($K)) { return [string]$KeyOf[$K] }
+        if ($K -match '^(.+)Identity$' -and $KeyOf.ContainsKey($Matches[1])) { if ($KeyOf[$Matches[1]]) { return "$($KeyOf[$Matches[1]])Identity" }; return '' }
+        return $K
+    }
+    foreach ($section in @('names', 'groups')) {
+        if (-not $o.Contains($section) -or -not $o[$section]) { continue }
+        $m = [ordered]@{}
+        foreach ($q in @($o[$section].PSObject.Properties)) { $k = & $mapKey $q.Name; if ($k) { $m[$k] = [string]$q.Value } }
+        $o[$section] = [pscustomobject]$m
+    }
+    if ($o.Contains('extraNames')) {
+        $m = [ordered]@{}
+        if ($o.Contains('names') -and $o['names']) { foreach ($q in @($o['names'].PSObject.Properties)) { $m[$q.Name] = $q.Value } }
+        foreach ($x in @($o['extraNames'] | Where-Object { $_ })) {
+            $of = & $mapKey ([string]$x.of)
+            $c = @($map.connections | Where-Object { $_.from -eq $of -and $_.kind -eq $x.connection }) | Select-Object -First 1
+            if ($c) { $m[[string]$c.to] = [string]$x.name }
+        }
+        $o['names'] = [pscustomobject]$m
+        $o.Remove('extraNames')
+    }
+    # sizes (key: SKU): each resource's size answer, when the catalog offers that SKU.
+    if ($o.Contains('sizes')) {
+        foreach ($q in @($o['sizes'].PSObject.Properties)) {
+            $d = $null
+            $k = & $mapKey $q.Name
+            if ($k) { $d = Get-Def $k }
+            if (-not $d -or -not $d.size) { continue }
+            if (@($d.size.options) -contains [string]$q.Value) { $o[[string]$d.size.answer] = [string]$q.Value }
+            else { Note "! $k is $($q.Value) there; the catalog offers $(@($d.size.options) -join ', '): $($d.size.answer) is the kit's default" }
+        }
+        $o.Remove('sizes')
+    }
+    return [pscustomobject]$o
+}
 function Write-PreparedAnswers([string]$Env, $Answers) {
     if (-not $naming.environments.PSObject.Properties[$Env]) { throw "$Env is no environment of infra/naming.json ($((@($naming.environments.PSObject.Properties | ForEach-Object { $_.Name })) -join ', '))." }
     $file = Join-Path $infra "environments\$Env.json"
     $old = Read-Json $file
+    if ($old -and [string]$old.'$schema' -match 'deploymentParameters') { throw "infra/environments/$Env.json is an ARM parameters file (a template's own?), not the kit's answers: move it away first (nothing was written)." }
     $merged = [ordered]@{}
     if ($old) { foreach ($p in $old.PSObject.Properties) { $merged[$p.Name] = $p.Value } }
     if ($Answers) {
@@ -4585,14 +4692,15 @@ function Invoke-Validate {
             if ($def.type -and -not $naming.types.PSObject.Properties[[string]$def.type]) { $mapProblems += "$($def.key): naming type $($def.type) is not in infra/naming.json" }
         }
         # generate.ps1 -Check: main.bicep and the deploy workflows are what the map makes.
-        try {
+        if (-not $NoBuild) { try {
             & (Join-Path $infra 'generate.ps1') -Check -Quiet
             if ($LASTEXITCODE -ne 0) { $mapProblems += "infra/$($map.project.template) or .github/workflows aren't what the map makes: .\infra\generate.ps1" }
-        } catch { $mapProblems += "infra/generate.ps1: $($_.Exception.Message)" }
+        } catch { $mapProblems += "infra/generate.ps1: $($_.Exception.Message)" } }
         # The Bicep CLI: build and lint (offline).
         $template = Join-Path $infra ([string]$map.project.template)
         $bicep = Get-BicepExe
-        if (-not $bicep) { $mapProblems += 'the Bicep CLI is not installed (az bicep install): main.bicep not compiled' }
+        if ($NoBuild) { }
+        elseif (-not $bicep) { $mapProblems += 'the Bicep CLI is not installed (az bicep install): main.bicep not compiled' }
         elseif (Test-Path $template) {
             $b = Invoke-Native $bicep @('build', $template, '--stdout')
             if ($b.Code -ne 0) { $mapProblems += "infra/$($map.project.template) doesn't compile: $((@(($b.Errors + "`n" + $b.Text) -split "`n" | Where-Object { $_ -match 'Error' }) | Select-Object -First 5) -join '; ')" }
@@ -5208,8 +5316,7 @@ function Invoke-Setup {
     # The branch that deploys to this environment on every push (the workflows find it with
     # infra/route.ps1); the GitHub environment then only accepts deployments from it.
     while ($true) {
-        $default = '-'
-        if ($envAbbr -eq 'prod') { $default = 'production' }
+        $default = Get-DefaultBranch $envAbbr
         if ($saved -and $saved.branch) { $default = $saved.branch }
         $branch = Ask "Branch that deploys to $ghEnv ('-' = manual runs only)" $default
         # Production deploys from its branch only: with manual runs any branch could deploy there, and on GitHub

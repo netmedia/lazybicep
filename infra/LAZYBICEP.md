@@ -35,7 +35,9 @@ name alone), `lazybicep` in cmd, or a double-click in Explorer.
 | `generate.ps1` | Makes `main.bicep` from the map and the catalog | kit |
 | `analyze.ps1` | Looks through the solution and suggests a new project's resources (a spec) | kit |
 | `import.ps1` | Reads resource groups in Azure and suggests a new project's map from their resources (a spec with the real names) | kit |
+| `import-bicep.ps1` | Reads the project's own Bicep template (offline) and suggests the map with every environment's answers | kit |
 | `new-kinds.md` | Written by an import: a prompt per kind of resource the catalog doesn't have yet | the project |
+| `original/` | Written by `-Init -ImportBicep`: the project's own template from `infra/main.bicep`, kept (delete it when the map runs) | the project |
 | `catalog/` | The kinds of resources: `<kind>.bicep` (its part of `main.bicep`), `<kind>.json` (what adding it writes into the map), `roles.json` | kit |
 | `modules/` | Bicep modules the catalog uses (a Key Vault's secrets and roles, a database in its server's group) | kit |
 | `route.ps1` | Which environment a workflow run deploys to (from the pushed branch) | kit |
@@ -51,6 +53,7 @@ repository), then:
 .\infra\azure-setup.ps1 -Init                 # the same without the UI
 .\infra\azure-setup.ps1 -Init -Analyze        # analyze the solution without asking first
 .\infra\azure-setup.ps1 -Init -Import -ResourceGroup contoso-shop-resgr-prod   # import from Azure
+.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep                     # import the project's Bicep
 .\infra\azure-setup.ps1 -Init -SpecFile spec.json
 ```
 
@@ -154,6 +157,49 @@ what an import would suggest without starting.
 same picking and suggestions. What the map has already (the same name in that environment's answers) isn't
 offered again, and the imported apps that use it are connected to it. With connect, the imported names are
 added to `environments/<env>.json` (its other answers stay).
+
+### Importing from Bicep
+
+A project that has its own Bicep template already:
+
+```
+.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep                 # the map and every environment's answers
+.\infra\azure-setup.ps1 -Init -ImportBicep infra\main.bicep -Out spec.json  # only the spec, to read first
+.\infra\import-bicep.ps1 -Path infra                                        # what it would suggest
+```
+
+`infra/import-bicep.ps1` works **offline** (the Bicep CLI only, no Azure, no GitHub):
+
+1. **The template**: `bicep build` of the file (or of the folder's `main.bicep`, or its one template no other
+   uses), with its modules.
+2. **The environments**: its parameter files next to it (or in `parameters/`, `params/`, `environments/`):
+   `*.bicepparam` that use it (`bicep build-params`), `*.parameters.json`, `parameters.<env>.json`. The environment
+   is in the file's name, by `naming.json`'s environments (`prod` or `production`, `test`, `stag` or `staging`...).
+   Without parameter files the template's defaults are `prod`'s (`-Environment` names another).
+3. **Each environment's resources**: the template evaluated with that environment's parameters (variables,
+   `format`, `concat`, `resourceId`, `reference`, conditions, loops, modules and their outputs).
+4. **The map**: what the template makes is read by the same rules as an import from Azure (`import.ps1
+   -Snapshot`): the kinds, the SKUs, the apps' settings and connection strings (only to see what they use: host
+   names, a database's name, a Key Vault reference), their identities and role assignments. A role the catalog
+   doesn't offer becomes the nearest it does (`Storage Queue Data Message Sender` -> `Storage Queue Data
+   Contributor`), noted.
+5. **Every environment's answers**: the names (the same template resource in that environment), the sizes, the
+   region.
+
+What a template can't say offline stays **open** and is listed: a name made with `uniqueString`, `guid` or the
+subscription, a region taken from the resource group, a prefix the names don't share. Those answers get the
+kit's default and are listed in the answers' `bicepOpen`: `-Validate` and lazybicep's Home show the environment
+as open until you put the real value in `environments/<env>.json` and take the entry out. Secure parameters and
+keys (`list...()`) are never read, and values that look like secrets are never copied. A type without a kind
+gets a prompt in `infra/new-kinds.md`, as an import from Azure does (with `-Out`: next to the spec,
+`<spec>.new-kinds.md`).
+
+**The template stays as it is.** A template at `infra/main.bicep` (where the kit generates its own) is copied
+first with its modules and parameter files to `infra/original/`, at the same relative paths; if
+`infra/original/` is there already, nothing is written. A template elsewhere isn't copied. `generate.ps1`
+never overwrites a `main.bicep` it didn't make (unless `infra/original/` keeps the same file), so `-Init -SpecFile`
+with a spec from `-Out` stops instead of replacing your template. Delete
+`infra/original/` and the old parameter files once the first start shows no surprises.
 
 Either way it asks the project's name, the prefix of its names (`client-project`, e.g. `contoso-shop`), the
 region and the name of the deployments. By hand, then its resources one by one from the catalog (after
@@ -299,7 +345,7 @@ map.
 ### -Validate
 
 ```
-.\infra\azure-setup.ps1 -Validate [-Environment <env> | -All] [-Json]
+.\infra\azure-setup.ps1 -Validate [-Environment <env> | -All] [-Json] [-NoBuild]
 ```
 
 The agent's "done" check, offline:
@@ -314,7 +360,9 @@ The agent's "done" check, offline:
 Without `-Environment` it checks every environment with answers (`-All`); none at all is open too. `-Validate`
 can't see what only Azure or GitHub knows (a name taken, a branch missing): a start stops on those with exit 3
 before its confirmation. Exit 0 complete, 3 with the list. `-Json`:
-`{ ok, code, map: [...], environments: { <env>: { complete, missing: [...], warnings: [...] } } }`.
+`{ ok, code, map: [...], environments: { <env>: { complete, missing: [...], warnings: [...] } } }`. `-NoBuild`
+leaves out `generate.ps1 -Check` and the Bicep CLI: the map and the answers only, in a second (lazybicep's Home
+uses it).
 
 ### A start without questions
 
@@ -382,6 +430,14 @@ choices, toggles for several, a text field with the default). **New project** wh
 
 It does none of the work: it runs `azure-setup.ps1 -Ui` (events as JSON lines out, answers in), so both
 always behave the same. `-Keys` and `-Frames` drive it without a console for tests.
+
+**Prepared answers on Home**: each environment with saved answers shows `✓` (complete) or `N open`
+(`-Validate -NoBuild`, offline, in the background). A complete one's Start reads `start <env>`: one summary,
+then the typed confirmation, nothing else asked.
+
+**Another project**: `lazybicep.ps1 -Project <folder>` (or `lazybicep.exe -Project <folder>`) opens that
+project's `infra/` from anywhere: its own kit runs, from its root, so the TUI and the setup are always one
+version. A folder without the kit stops with exit 2 and how to add it.
 
 ## The map
 
@@ -634,6 +690,21 @@ or the run fails.
   normal run refuses an app that still runs the placeholder (its first image goes in with `main.bicep`, which
   sets its port, probes and secrets) and, with `signIn`, an app without its sign-in in front
   (`az containerapp auth show`): the code never answers before the sign-in exists.
+
+**One branch per environment.** The default deploy branch of each environment:
+
+| Environment | Branch |
+|---|---|
+| `prod` | `production` |
+| `stag` | `staging` |
+| `test` | `test` |
+| `dev` | `develop` |
+| `accp` | `acceptance` |
+
+`naming.json` can set its own (`"branches": { "prod": "main" }`); an environment's answers (`branch`) decide.
+Every app gets one workflow, triggered by the branches of every environment with answers, and `route.ps1`
+picks the environment by the pushed branch, so two environments can't share one: `-Validate` lists it and
+`generate.ps1` warns.
 
 **Production deploys from its branch only**: the setup doesn't accept `-` (manual runs) for it. Every deploy
 branch should be protected: the setup offers a repository ruleset (a reviewed pull request for every change, no
