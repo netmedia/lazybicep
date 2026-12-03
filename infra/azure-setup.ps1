@@ -137,6 +137,43 @@ With -Init -Import: the resource groups to import from (comma-separated); asked 
 With -Init: a spec file with the project and its resources (infra/LAZYBICEP.md, "A new project"); no
 questions.
 
+.PARAMETER Answers
+Writes an environment's answers (infra/environments/<env>.json) without a run: its own answers, then -From's,
+then the defaults (names by the naming rules, the map's sizes and choices). Lists what is still open; exit 0
+when complete, 3 when not. Never calls Azure or GitHub. Needs -Environment.
+
+.PARAMETER From
+With -Answers: a JSON file with the answers, or a spec with "environments": { "<env>": { ... } }.
+
+.PARAMETER Validate
+Checks offline that the map, naming.json and each environment's answers are complete and consistent (a start
+asks nothing), that main.bicep and the deploy workflows are what the map makes, and that main.bicep compiles
+and passes the linter (the Bicep CLI). No Azure or GitHub call. Exit 0 complete, 3 with the list of what is
+open. With -Environment: that environment; else (or -All) every environment with answers.
+
+.PARAMETER All
+With -Validate: every environment with answers (the default); an error when none has.
+
+.PARAMETER Interactive
+With -DryRun or -Start: the questions as before 0.3.0, even when the saved answers are complete.
+
+.PARAMETER SummaryOnly
+The summary a start shows before its confirmation (what-if, actions per step, cost, budget, the destructive
+part) and its plan hash; nothing changes. With -Json for a caller (the netmedia:lazybicep skill).
+
+.PARAMETER Confirm
+With -Start and -PlanHash: the confirmation typed after seeing the summary ("start <env>"; production also
+its name: -Confirm "start prod","production"). The start runs only when it matches and the plan is unchanged.
+
+.PARAMETER PlanHash
+With -Confirm: the plan hash printed with the summary that was confirmed. A different plan stops (exit 5).
+
+.PARAMETER Json
+With -Validate, -Answers or -SummaryOnly: only JSON on standard output.
+
+.PARAMETER NoColor
+The summary without colour (also when the output is redirected).
+
 .PARAMETER Help
 Shows this help.
 
@@ -194,7 +231,19 @@ param(
     [switch]$Analyze,
     [switch]$Import,
     [string[]]$ResourceGroup,
-    [string]$SpecFile
+    [string]$SpecFile,
+    # Prepared answers (infra/LAZYBICEP.md, "Prepared answers"): written without a run, checked offline, started
+    # with one summary and one confirmation.
+    [switch]$Answers,
+    [string]$From,
+    [switch]$Validate,
+    [switch]$All,
+    [switch]$Interactive,
+    [switch]$SummaryOnly,
+    [string[]]$Confirm,
+    [string]$PlanHash,
+    [switch]$Json,
+    [switch]$NoColor
 )
 
 # --- Netmedia: who made it, how to use it ---------------------------------------------------------------
@@ -218,7 +267,7 @@ function Show-Author {
     Write-Host ''
     Write-Host "  $([char]0x256D)$hLine$([char]0x256E)" -ForegroundColor Cyan
     Row ''
-    Row "$esc[1m$title$esc[0m" $title 'Cyan'
+    if ($NoColor -or [Console]::IsOutputRedirected) { Row $title $title 'Cyan' } else { Row "$esc[1m$title$esc[0m" $title 'Cyan' }
     Row 'A project''s Azure infrastructure from one map' -color 'White'
     Row 'set up, checked, changed and removed per environment' -color 'White'
     Row ''
@@ -258,6 +307,21 @@ function Show-Usage {
     & $y '  -Remove  (-RemoveAll)'
     & $d '    Deletes what the setup created for an environment: shown first, confirmed by'
     & $d '    typing the resource group''s name. Shared resources and DNS stay.'
+    Write-Host ''
+    & $b 'PREPARED ANSWERS  (a start without questions: one summary, one confirmation)'
+    & $y '  -Answers -Environment <env>  [-From <answers.json | spec.json>]'
+    & $d '    Writes infra/environments/<env>.json without a run (defaults filled in) and'
+    & $d '    lists what is still open. No Azure or GitHub call.'
+    & $y '  -Validate  [-Environment <env> | -All]  [-Json]'
+    & $d '    Offline: the map, naming.json and the answers complete, main.bicep and the'
+    & $d '    workflows current, main.bicep compiles and lints. Exit 3 with the list.'
+    & $y '  -Start / -DryRun  -Environment <env>   (complete answers: no questions)'
+    & $d '    The summary (what-if, every step, cost, budget, the destructive part in red),'
+    & $d '    then ONE confirmation: type "start <env>" (production: also its name).'
+    & $d '    -Interactive: the questions as before. -SummaryOnly [-Json]: only the summary.'
+    & $d '    -Confirm "start <env>" -PlanHash <hash>: confirmed in advance (that plan only).'
+    & $d '    Exit: 0 done, 1 open items, 2 error, 3 answers incomplete, 4 not confirmed,'
+    & $d '    5 plan changed.'
     Write-Host ''
     & $b 'MAP MODES  (infra/infra.map.json; nothing in Azure changes)'
     & $y '  -AddResource  [-Kind <kind> | -Import [-ResourceGroup <rg>,...]]'
@@ -397,32 +461,40 @@ $script:secrets = @{}
 
 # With -Ui every line is an event for infra/lazybicep.ps1.
 function Send($Event) { [Console]::Out.WriteLine('@@ui ' + (ConvertTo-Json -InputObject $Event -Depth 10 -Compress)) }
+# -Json: nothing but the JSON at the end goes out ($script:quiet).
+$script:quiet = [bool]$Json
 function Say([string]$Text, [string]$Color) {
-    if ($script:replaying) { return } # already on the screen (see Read-Answer)
+    if ($script:replaying -or $script:quiet) { return } # already on the screen (see Read-Answer)
     if ($script:ui) { Send ([ordered]@{ t = 'line'; text = $Text; color = $Color }); return }
     if ($Color) { Write-Host $Text -ForegroundColor $Color } else { Write-Host $Text }
 }
 # While earlier answers are replayed after '<' (see Read-Answer), the output they caused is already on
-# the screen, so it is not shown again.
+# the screen, so it is not shown again. The current step's title is kept for the plan (Format-Plan).
+$script:currentHead = ''
 function Head([string]$Text) {
-    if ($script:replaying) { return }
+    $script:currentHead = $Text
+    $script:justDeclined = $false
+    if ($script:replaying -or $script:quiet) { return }
     if ($script:ui) { Send ([ordered]@{ t = 'head'; text = $Text }); return }
     Write-Host ''; Write-Host "== $Text" -ForegroundColor Cyan
 }
 function Ok([string]$Text) {
-    [void]$script:results.Add(@{ Done = $true; Text = $Text })
-    if ($script:replaying) { return }
+    [void]$script:results.Add(@{ Done = $true; Text = $Text; Step = $script:currentHead })
+    $script:justDeclined = $false
+    if ($script:replaying -or $script:quiet) { return }
     if ($script:ui) { Send ([ordered]@{ t = 'ok'; text = $Text }); return }
     Write-Host "  OK $Text" -ForegroundColor Green
 }
+# An open item right after a declined Confirm-Step is that question's action (the plan lists the action once).
 function Missing([string]$Text) {
-    [void]$script:results.Add(@{ Done = $false; Text = $Text })
-    if ($script:replaying) { return }
+    [void]$script:results.Add(@{ Done = $false; Text = $Text; Step = $script:currentHead; Declined = [bool]$script:justDeclined })
+    $script:justDeclined = $false
+    if ($script:replaying -or $script:quiet) { return }
     if ($script:ui) { Send ([ordered]@{ t = 'missing'; text = $Text }); return }
     Write-Host "  -- $Text" -ForegroundColor Yellow
 }
 function Note([string]$Text) {
-    if ($script:replaying) { return }
+    if ($script:replaying -or $script:quiet) { return }
     if ($script:ui) { Send ([ordered]@{ t = 'note'; text = $Text }); return }
     Write-Host "    $Text"
 }
@@ -492,12 +564,15 @@ function Ask([string]$Question, [string]$Default, [string[]]$Options, [string]$T
     if ($script:auto) {
         if ($script:lastAuto -ne $Question) {
             $script:lastAuto = $Question
-            if (-not $script:ui) { Write-Host "  $Question$($suffix)" -ForegroundColor DarkGray }
+            if ($script:quiet) { }
+            elseif (-not $script:ui) { Write-Host "  $Question$($suffix)" -ForegroundColor DarkGray }
             elseif (-not $script:replaying) { Send ([ordered]@{ t = 'auto'; question = $Title; value = $Default }) }
             return $Default
         }
-        # The same question again: its saved answer was rejected. A check stops; a dry run or start asks it.
+        # The same question again: its saved answer was rejected. A check stops; a dry run or start asks it;
+        # with prepared answers (no questions) it stops too, before anything is changed (exit 3).
         if ($script:mode -eq 'check') { throw "The saved answer to '$Question' ($Default) is not valid any more: run a dry run or start to answer it again." }
+        if ($script:prepared) { Stop-Answers @("$Question`: the saved answer ($Default) is refused (above)") }
         Note 'X the saved answer is not valid any more: answer this one'
     }
     $kind = 'text'
@@ -507,7 +582,16 @@ function Ask([string]$Question, [string]$Default, [string[]]$Options, [string]$T
     return $Default
 }
 function Confirm-Step([string]$Question, [switch]$DefaultNo, [switch]$Danger) {
-    if ($script:readOnly) { return $false }
+    # The plan pass (a dry run before a start without questions) records every change it would ask.
+    if ($script:planning) { Add-PlanAction $Question -DefaultNo:$DefaultNo }
+    if ($script:readOnly) { $script:justDeclined = $true; return $false }
+    # Confirmed once for the whole plan (Invoke-PreparedStart): each question's own default, nothing asked.
+    # What defaults to no stays undone (the plan lists it: "only with -Interactive").
+    if ($script:confirmed) {
+        if ($DefaultNo) { Note "$Question -> no (only with -Interactive)"; return $false }
+        Note "$Question -> yes"
+        return $true
+    }
     if ($DefaultNo) {
         $a = (Read-Answer "  $Question [y/N] " ([ordered]@{ kind = 'confirm'; question = $Question; default = 'n'; danger = [bool]$Danger })).ToLower()
         return $a.StartsWith('y')
@@ -893,8 +977,9 @@ function Read-Sub([string]$Type, [string]$Label, [string]$DefType) {
     while ($true) {
         $default = Get-SavedSub $Type
         # A target named after its naming type (apiapp, statapp...) starts without one; a second resource of a
-        # type (another API: target api2) starts with its target as the sub application name.
-        if (-not $default -and $Type -ne $DefType) { $default = $Type }
+        # type (another API: target api2) starts with its target as the sub application name. A saved '' is none.
+        $savedNone = [bool]($script:saved -and $script:saved.subs -and $script:saved.subs.PSObject.Properties[$Type])
+        if (-not $default -and $Type -ne $DefType -and -not $savedNone) { $default = $Type }
         if (-not $default) { $default = '-' }
         $s = (Ask "Sub application name of $Label ('-' for none)" $default).ToLower()
         if ($s -eq '-') { $s = '' }
@@ -1009,6 +1094,9 @@ function Test-Free($Def, [string]$Name) {
             # A deleted vault keeps its name for 30 days (soft delete).
             $deleted = Try-Az @('keyvault', 'show-deleted', '--name', $Name)
             if ($deleted) {
+                # A start without questions recovers it (the plan lists it): not a problem of the answers.
+                $script:recoverable = $true
+                if ($script:recoverVaults -notcontains $Name) { [void]$script:recoverVaults.Add($Name) }
                 if (-not (Confirm-Step "Key Vault $Name is soft-deleted ($(($deleted.properties.vaultId -split '/')[4])). Recover it?")) { return "$Name is soft-deleted (recover or purge it, or pick another name)" }
                 Invoke-Az @('keyvault', 'recover', '--name', $Name) | Out-Null
                 Ok "Key Vault $Name recovered"
@@ -1041,9 +1129,11 @@ function Select-Own($Def, [string]$Label, [string]$Default) {
         $found = Find-Resource $name $Def.armType
         $problem = $null
         if ($found -and -not (Test-InGroup $found)) { $problem = "$name exists in $($found.resourceGroup); it belongs in $($script:rgName) (pick another name)" }
+        $script:recoverable = $false
         if (-not $found -and $Def.free) { $problem = Test-Free $Def $name }
         if ($problem) {
             Note "X $problem"
+            if ($script:planning -and -not $script:recoverable) { Add-PlanProblem "$Label ${name}: $problem" }
             if (-not $script:readOnly) { continue }
             Missing "$Label ${name}: $problem"
             Mark $Def.key $name 'problem' ''
@@ -1064,12 +1154,14 @@ function Select-Shared($Def, [string]$Label, [string]$Default) {
         $found = Find-Resource $name $Def.armType
         $problem = $null
         if ($found -and $Def.check) { $problem = Test-Found $Def $found }
+        $script:recoverable = $false
         if (-not $found -and $Def.free) {
             $problem = Test-Free $Def $name
             if (-not $problem) { $found = Find-Resource $name $Def.armType } # recovered from soft delete
         }
         if ($problem) {
             Note "X $problem"
+            if ($script:planning -and -not $script:recoverable) { Add-PlanProblem "$Label ${name}: $problem" }
             if (-not $script:readOnly) { continue }
             Missing "$Label ${name}: $problem"
             Mark $Def.key $name 'problem' ''
@@ -1174,6 +1266,7 @@ function Read-Resource($Def) {
     if ($Def.admin -and $r.Name -and -not $r.Group) {
         $savedAdmin = ''
         if ($saved -and $saved.($Def.admin.answer)) { $savedAdmin = [string]$saved.($Def.admin.answer) }
+        if ($script:prepared -and -not $savedAdmin) { Stop-Answers @("$($Def.admin.answer): $($r.Name) isn't in the group the answers name, so the start would make it: it needs its Entra admin (User|<sign-in name>|<object id> or Group|<name>|<object id>)") }
         $parts = $savedAdmin.Split('|')
         $defaultLogin = [string]$script:vals['me']
         if ($savedAdmin) { $defaultLogin = $parts[1] }
@@ -1805,7 +1898,7 @@ function Get-AppRolesPlan($Existing, $Wanted) {
 }
 # A difference the setup fixes when asked (a start), else reports.
 function Invoke-Fix([string]$Problem, [string]$Question, [scriptblock]$Action, [string]$Done) {
-    if ($script:readOnly -or -not (Confirm-Step $Question)) { Missing $Problem; return $false }
+    if (-not (Confirm-Step $Question)) { Missing $Problem; return $false }
     & $Action | Out-Null
     Ok $Done
     return $true
@@ -1825,6 +1918,7 @@ function Set-SignInApp($Def) {
     if ($found.Problem) { Missing "sign-in of ${name}: $($found.Problem)"; return $known }
     $reg = $found.App
     if (-not $fqdn) {
+        if (-not $reg) { Add-PlanLater "Create the app registration $name (the sign-in in front of $name) with its service principal, assignment required, its sign-in group and app roles, once the app exists; then deploy infra/$($map.project.template) again with its client id" }
         Missing "sign-in of ${name}: the app comes first (step 1); its address is the app registration's redirect"
         if ($reg) { $script:choices[(Get-SignInObjectIdAnswer $key)] = [string]$reg.id; return [string]$reg.appId }
         return $known
@@ -1835,7 +1929,11 @@ function Set-SignInApp($Def) {
     if (-not $reg) {
         $what = "app registration $name (the sign-in in front of ${name}: this tenant only, ID tokens, redirect $redirect, no client secret, you its only owner)"
         if (-not $op) { Missing "${what}: made only by a signed-in user (az ad signed-in-user show), its owner"; return $known }
-        if ($script:readOnly -or -not (Confirm-Step "Create the $($what)?")) { Missing $what; return $known }
+        if (-not (Confirm-Step "Create the $($what)?")) {
+            # The plan: what follows the registration (it doesn't exist yet, so nothing below is looked at).
+            Add-PlanLater "Then for ${name}: its service principal, assignment required, its sign-in group and app roles; deploy infra/$($map.project.template) again with its client id"
+            Missing $what; return $known
+        }
         $reg = Invoke-Az @('ad', 'app', 'create', '--display-name', $name, '--sign-in-audience', 'AzureADMyOrg', '--web-redirect-uris', $redirect, '--enable-id-token-issuance', 'true')
         # You as its owner (Graph doesn't always add the creator): the next run finds it by its saved id, a
         # registration of the same name made by someone else is never taken.
@@ -1902,7 +2000,7 @@ function Set-SignInApp($Def) {
             if (-not (Invoke-Fix "${name}: its service principal has no owner" "Make you the owner of the service principal of $name?" { Add-SpOwner $spId $op } "${name}: service principal owned by you")) { return $appId }
         } else { Missing "${name}: its service principal has the owners $(Get-OwnersText $spOwners), not you alone: not used (remove the others in Enterprise applications -> $name -> Owners)"; return $appId }
     } elseif (-not $op) { Missing "${name}: service principal (made only by a signed-in user, its owner)"; return $appId }
-    elseif (-not $script:readOnly -and (Confirm-Step "Create the service principal of $name (its enterprise application in this tenant, you its owner)?")) {
+    elseif ((Confirm-Step "Create the service principal of $name (its enterprise application in this tenant, you its owner)?")) {
         $sp = Invoke-Az @('ad', 'sp', 'create', '--id', $appId)
         if (-not (Test-OwnedByOperator (Get-EntraOwners 'sp' ([string]$sp.id)))) { Add-SpOwner ([string]$sp.id) $op }
         Ok "${name}: service principal created"
@@ -2119,7 +2217,7 @@ function Open-Sql([string]$Group, [string]$Server, [string]$Database) {
             if ($msg -match "Client with IP address '([0-9.]+)'") {
                 $ip = $Matches[1]
                 if (@($script:sqlRules | Where-Object { $_.Server -eq $Server }).Count) { Note 'waiting for the firewall rule...'; Start-Sleep -Seconds 15; continue }
-                if ($script:readOnly) { Note "not checked: your address $ip isn't let through the firewall of $Server (a start lets it through for this step)"; return }
+                if ($script:readOnly) { Add-PlanAction "Let your address through the firewall of $Server for this step (removed at its end)"; $script:sqlBlocked = $true; Note "not checked: your address $ip isn't let through the firewall of $Server (a start lets it through for this step)"; return }
                 if (-not (Confirm-Step "Let your address $ip through the firewall of $Server for this step (removed at its end)?")) { Missing "database access on $Server not checked (its firewall)"; return }
                 Invoke-Az @('sql', 'server', 'firewall-rule', 'create', '-g', $Group, '-s', $Server, '-n', 'infra-setup', '--start-ip-address', $ip, '--end-ip-address', $ip) | Out-Null
                 [void]$script:sqlRules.Add([pscustomobject]@{ Group = $Group; Server = $Server; Ip = $ip })
@@ -2175,13 +2273,16 @@ function Grant-DatabaseUser($C) {
     if ($appDef.identity -and $script:res[[string]$appDef.identity]) { $user = [string]$script:res[[string]$appDef.identity].Name }
     $label = "$user in $($db.Name)"
     $ident = Get-RunIdentity $C.from
+    $grantsText = (@(@($C.dbRoles) + @($C.dbGrants) | Where-Object { $_ })) -join ', '
     if (-not $ident) {
+        Add-PlanLater "Create the database user $user in $($db.Name) ($grantsText), once the app's identity exists"
         if ($appDef.identity) { Missing "database user ${label}: the app's identity comes first" } else { Missing "database user ${label}: the app comes first" }
         return
     }
-    if (-not (Try-Az @('sql', 'db', 'show', '-g', $group, '-s', $server.Name, '-n', $db.Name))) { Missing "database user ${label}: the database comes first"; return }
+    if (-not (Try-Az @('sql', 'db', 'show', '-g', $group, '-s', $server.Name, '-n', $db.Name))) { Add-PlanLater "Create the database user $user in $($db.Name) ($grantsText), once the database exists"; Missing "database user ${label}: the database comes first"; return }
+    $script:sqlBlocked = $false
     $conn = Open-Sql $group $server.Name $db.Name
-    if (-not $conn) { return }
+    if (-not $conn) { if ($script:sqlBlocked) { Add-PlanAction "Create the database user $user in $($db.Name) ($grantsText) where missing (not checked: the firewall)" }; return }
     $quoted = '[' + $user.Replace(']', ']]') + ']'
     try {
         $sids = Get-SqlRows $conn 'SELECT CONVERT(varchar(100), sid, 1) FROM sys.database_principals WHERE name = @n' $user
@@ -2259,8 +2360,9 @@ function Grant-DeployDatabaseUser([string]$DatabaseKey, [string]$User, [string]$
     if (-not $group) { $group = $script:rgName }
     $label = "$User in $($db.Name)"
     if (-not (Try-Az @('sql', 'db', 'show', '-g', $group, '-s', $server.Name, '-n', $db.Name))) { Missing "database user ${label}: the database comes first"; return }
+    $script:sqlBlocked = $false
     $conn = Open-Sql $group $server.Name $db.Name
-    if (-not $conn) { return }
+    if (-not $conn) { if ($script:sqlBlocked) { Add-PlanAction "Create the database user $User in $($db.Name) (db_ddladmin, db_datareader, db_datawriter) where missing (not checked: the firewall)" }; return }
     $quoted = '[' + $User.Replace(']', ']]') + ']'
     $want = @('db_ddladmin', 'db_datareader', 'db_datawriter')
     try {
@@ -2427,7 +2529,7 @@ function Get-DnsRecords {
 }
 function Write-DnsInstructions([string]$Title, [object[]]$Records) {
     $Records = @($Records | Where-Object { $_ })
-    if (-not $Records.Count) { return }
+    if (-not $Records.Count -or $script:quiet) { return }
     if ($script:ui) {
         $list = @(foreach ($r in $Records) {
                 $how = 'pointing to'
@@ -2479,7 +2581,8 @@ function Test-Dns([string]$Host_, [object[]]$Records) {
             return $true
         }
         Write-DnsInstructions "DNS for $Host_ is not there yet (OK = already resolves):" $Records
-        if ($script:readOnly -or (Ask 'Enter = check DNS again (after adding it), s = skip this domain for now' '') -eq 's') {
+        # A start without questions doesn't wait for DNS: it stays open (the next start adds the domain).
+        if ($script:readOnly -or $script:confirmed -or (Ask 'Enter = check DNS again (after adding it), s = skip this domain for now' '') -eq 's') {
             Missing "DNS of $Host_"
             foreach ($r in $Records) { if (-not $r.Done) { [void]$script:dnsTodo.Add($r) } }
             return $false
@@ -4018,6 +4121,16 @@ function Invoke-Init {
         if ($script:importMode -eq 'connect') { Write-ImportedEnvironment $script:imported }
         else { Note "new resources: $($script:imported.environmentName)'s first dry run plans them with the naming rules (the imported ones stay as they are)" }
     }
+    # A spec's prepared answers ("environments": { "<env>": { ... } }): written like -Answers, without a run.
+    if ($script:specData -and $script:specData.PSObject.Properties['environments'] -and $script:specData.environments) {
+        $script:defs = @($map.resources)
+        foreach ($e in @($script:specData.environments.PSObject.Properties)) {
+            Head "Answers of $($e.Name) (the spec's environments.$($e.Name))"
+            $open = @(Write-PreparedAnswers $e.Name $e.Value)
+            if ($open.Count) { foreach ($o in $open) { Missing "$($e.Name): $o" } }
+            else { Ok "infra/environments/$($e.Name).json is complete: a start asks nothing" }
+        }
+    }
     Head 'Next steps'
     Note 'A dry run asks the names of every resource for an environment and shows what would be created:'
     Note '  .\infra\azure-setup.ps1 -DryRun     (or .\infra\lazybicep.ps1)'
@@ -4088,7 +4201,6 @@ function Set-Budget($Budget, [string]$Subscription, [string]$Group, [string]$GhE
     $same = $have -and [double]$have.properties.amount -eq [double]$Budget.Amount -and -not (Compare-Object @($haveEmails | Sort-Object) @($emails | Sort-Object))
     if ($same) { Ok "budget monthly-$GhEnv`: $($Budget.Amount) a month, mails to $($emails -join ', ')"; return }
     $what = "monthly budget of $Group`: $($Budget.Amount)$(if ($have) { " (now $($have.properties.amount))" }), mails to $($emails -join ', ') at 80 % and 100 % and when the forecast passes it"
-    if ($script:readOnly) { Missing $what; return }
     if (-not (Confirm-Step "Set the $($what)?")) { Missing $what; return }
     # The first month: an existing budget's (it can't move), else this one.
     $start = (Get-Date).ToUniversalTime().ToString('yyyy-MM-01T00:00:00Z')
@@ -4104,12 +4216,756 @@ function Set-Budget($Budget, [string]$Subscription, [string]$Group, [string]$GhE
     } catch { Missing "budget: Azure refused it (some subscriptions don't offer budgets): $(($_.Exception.Message -split "`n")[-1])" }
 }
 
+# --- prepared answers, -Validate, a start without questions ------------------------------------------------
+# (infra/LAZYBICEP.md, "Prepared answers"). An agent writes an environment's answers (-Answers, a spec's
+# "environments"), checks them offline (-Validate); a person starts it: one summary (Format-Plan), one
+# confirmation, then every step. The exit codes are the netmedia plugin's interface: keep them.
+
+$exitDone = 0          # everything is set up / complete
+$exitOpen = 1          # ran; items are still open (listed)
+$exitError = 2         # a step failed
+$exitAnswers = 3       # the answers are incomplete or unusable (nothing in Azure was called or changed)
+$exitNotConfirmed = 4  # the confirmation didn't match: nothing changed
+$exitPlanChanged = 5   # the plan isn't the one shown (-PlanHash, or Azure changed meanwhile): nothing deployed
+$answersSignal = 'infra-setup:answers'
+$planChangedSignal = 'infra-setup:plan-changed'
+$script:answerProblems = @()
+$script:prepared = $false
+$script:planning = $false
+$script:confirmed = $false
+$script:justDeclined = $false
+$script:recoverable = $false
+$script:passEnv = $null
+$script:planSignature = $null
+$script:recoverVaults = New-Object Collections.ArrayList
+$script:planActions = New-Object Collections.ArrayList
+$script:planProblems = New-Object Collections.ArrayList
+
+function Stop-Answers([string[]]$Problems) {
+    $script:answerProblems = @($Problems)
+    throw $answersSignal
+}
+# Whether a person can answer the questions: a console (input not redirected) or lazybicep (-Ui); never a
+# caller that confirms by itself or only wants the summary.
+function Test-CanAsk {
+    if ($Confirm -or $SummaryOnly -or $Json) { return $false }
+    return ($script:ui -or -not [Console]::IsInputRedirected)
+}
+function Add-PlanAction([string]$Text, [switch]$DefaultNo) {
+    if (-not $script:planning) { return }
+    [void]$script:planActions.Add([pscustomobject]@{ Step = $script:currentHead; Text = $Text.TrimEnd('?'); DefaultNo = [bool]$DefaultNo })
+}
+# A change a later step makes once what it needs exists (a new resource group: the database users, the GitHub trust):
+# listed in the plan as an action; the open item that follows (Missing) is that action, not something left open.
+function Add-PlanLater([string]$Text) {
+    if (-not $script:planning) { return }
+    Add-PlanAction $Text
+    $script:justDeclined = $true
+}
+function Add-PlanProblem([string]$Text) { if ($script:planning) { [void]$script:planProblems.Add($Text) } }
+function New-PlanState {
+    return [pscustomobject]@{
+        Env = ''; GhEnv = ''; Subscription = ''; Group = ''; GroupState = ''; Region = ''
+        WhatIfRan = $false; WhatIf = @(); Changes = @(); Cost = $null; Budget = $null; Steps = @(); Results = @()
+        Overwritten = (New-Object Collections.ArrayList); Dropped = (New-Object Collections.ArrayList)
+    }
+}
+function Get-ChangeSignature($Changes) {
+    # A vault the start recovers is Create in the plan and Modify (or nothing) after the recovery: left out.
+    $recovered = @($script:recoverVaults | ForEach-Object { "/providers/Microsoft.KeyVault/vaults/$_" })
+    $kept = @($Changes | Where-Object { $id = [string]$_.resourceId; -not @($recovered | Where-Object { $id -like "*$_" -or $id -like "*$_/*" }).Count })
+    return ((@($kept | ForEach-Object { "$($_.changeType)|$($_.resourceId)" }) | Sort-Object) -join "`n")
+}
+
+# --- the answers' schema, walked offline ---
+
+# Every answer a start of $Env reads, in the order it asks them, each with its problem ('' when it is fine):
+# the single source of -Validate, -Answers and the start's "complete?" test. No Azure, no GitHub.
+function Get-AnswerQuestions([string]$Env, $Saved) {
+    $out = New-Object Collections.ArrayList
+    function Q([string]$Path, [string]$Label, $Value, [string]$Problem) { [void]$out.Add([pscustomobject]@{ Path = $Path; Label = $Label; Value = $Value; Problem = $Problem }) }
+    $file = "infra/environments/$Env.json"
+    if (-not $naming.environments.PSObject.Properties[$Env]) { Q 'environment' 'Environment' $Env "$Env is no environment of infra/naming.json ($((@($naming.environments.PSObject.Properties | ForEach-Object { $_.Name })) -join ', '))"; return $out }
+    if (-not $Saved) { Q '' 'Answers' $null "$file`: no answers yet (.\infra\azure-setup.ps1 -Answers -Environment $Env)"; return $out }
+    $has = { param($n) [bool]$Saved.PSObject.Properties[$n] }
+    $get = { param($n) if ($Saved.PSObject.Properties[$n]) { return $Saved.$n } }
+    if (& $get 'imported') { Q 'imported' 'Imported names' (& $get 'imported') "names imported from Azure, not confirmed yet: check names.* and remove `"imported`" (or answer a dry run once)" }
+    $v = [string](& $get 'subscriptionId')
+    Q 'subscriptionId' 'Subscription' $v $(if (-not (Test-Guid $v)) { 'the subscription id (a GUID)' } else { '' })
+    if (& $has 'tenantId') { $v = [string](& $get 'tenantId'); Q 'tenantId' 'Tenant' $v $(if (-not (Test-Guid $v)) { 'the tenant id (a GUID), or leave it out' } else { '' }) }
+    $v = [string](& $get 'prefix')
+    Q 'prefix' 'Client-project prefix' $v $(if ($v -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { 'lowercase letters and digits, parts separated by single hyphens' } else { '' })
+    $allowed = @($map.project.regions | Where-Object { $_ } | ForEach-Object { [string]$_ })
+    $v = [string](& $get 'location')
+    $p = ''
+    if ($v -cnotmatch '^[a-z0-9]+$') { $p = 'an Azure region (westeurope, swedencentral...)' }
+    elseif ($allowed.Count -and $allowed -cnotcontains $v) { $p = "one of the project's regions ($($allowed -join ', '), project.regions)" }
+    Q 'location' 'Region' $v $p
+    if (@($defs | Where-Object { $_.armType -eq 'Microsoft.Web/staticSites' }).Count) {
+        $offered = @($map.regions.staticWebApp | ForEach-Object { [string]$_ })
+        if ($allowed.Count) { $offered = @($offered | Where-Object { $allowed -ccontains $_ }) }
+        $v = [string](& $get 'staticLocation')
+        Q 'staticLocation' 'Region of the Static Web App' $v $(if ($offered -cnotcontains $v) { "one of $($offered -join ', ')" } else { '' })
+    }
+    # The sub application names (one per deployment target).
+    $subsSaved = & $get 'subs'
+    foreach ($t in @($defs | Where-Object { $_.target } | ForEach-Object { [string]$_.target } | Select-Object -Unique)) {
+        $p = ''
+        $v = $null
+        if (-not $subsSaved -or -not $subsSaved.PSObject.Properties[$t]) { $p = "the sub application name of target $t ('' for none)" }
+        else { $v = [string]$subsSaved.$t; if ($v -and $v -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { $p = 'lowercase letters and digits, parts separated by single hyphens' } }
+        Q "subs.$t" "Sub application name of $t" $v $p
+    }
+    # The resources, as Read-Resource asks them: a choice, then (when it applies) the name, the admin, the size.
+    $keepChoices = $script:choices
+    $script:choices = [ordered]@{}
+    foreach ($d in @($defs | Where-Object { $_.choice })) { $script:choices[[string]$d.choice.answer] = [string](& $get ([string]$d.choice.answer)) }
+    try {
+        $namesSaved = & $get 'names'
+        $groupsSaved = & $get 'groups'
+        $seen = @{}
+        foreach ($def in $defs) {
+            if ($def.choice) {
+                $a = [string]$def.choice.answer
+                $v = [string](& $get $a)
+                Q $a $def.choice.label $v $(if (@($def.choice.options) -cnotcontains $v) { "one of $(@($def.choice.options) -join ', ')" } else { '' })
+            }
+            if (-not (Test-When $def)) { continue }
+            $v = ''
+            if ($namesSaved -and $namesSaved.PSObject.Properties[[string]$def.key]) { $v = [string]$namesSaved.($def.key) }
+            $p = ''
+            if (-not $v) { $p = "the name of $($def.title) ($($def.type))" }
+            else {
+                $p = [string](Test-Name ([string]$def.type) $v.ToLowerInvariant())
+                $id = "$($def.armType)|$($v.ToLowerInvariant())"
+                if (-not $p -and $seen.ContainsKey($id)) { $p = "$v is also the name of $($seen[$id]) (give one of them a sub application name)" }
+                $seen[$id] = [string]$def.title
+            }
+            Q "names.$($def.key)" ([string]$def.title) $v $p
+            $group = ''
+            if ($groupsSaved -and $groupsSaved.PSObject.Properties[[string]$def.key]) { $group = [string]$groupsSaved.($def.key) }
+            if ($group -and ($group -cnotmatch '^[A-Za-z0-9._()-]{1,90}$' -or $group.EndsWith('.'))) { Q "groups.$($def.key)" "Resource group of $($def.title)" $group "$group is no resource group name" }
+            if ($def.admin -and -not $group) {
+                $a = [string]$def.admin.answer
+                $v = [string](& $get $a)
+                Q $a $def.admin.label $v $(if ($v -notmatch '^(User|Group)\|[^|]+\|[0-9a-fA-F-]{36}$') { 'User|<sign-in name>|<object id> or Group|<name>|<object id> (az ad user show --id <name> --query id)' } else { '' })
+            }
+            if ($def.size) {
+                $a = [string]$def.size.answer
+                $v = [string](& $get $a)
+                $p = ''
+                if (@($def.size.options) -notcontains $v -and -not ($group -and -not $v)) { $p = "one of $(@($def.size.options) -join ', ')" }
+                Q $a $def.size.label $v $p
+            }
+        }
+        foreach ($dm in @($map.domains | Where-Object { $_ })) {
+            $a = [string]$dm.answer
+            $v = [string](& $get $a)
+            Q $a ([string]$dm.label) $v $(if ($v -ne '-' -and $v -cnotmatch '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$') { "'-' or a host name (app.example.com)" } else { '' })
+        }
+        foreach ($mv in @($map.values | Where-Object { $_ })) {
+            $a = [string]$mv.answer
+            Q $a "$($mv.label) (for $Env)" (& $get $a) $(if (-not (& $has $a)) { 'the value for this environment (may be empty: "")' } else { '' })
+        }
+        foreach ($def in @(Get-SignInDefs)) {
+            if (-not (Test-When $def)) { continue }
+            $a = Get-SignInGroupAnswer ([string]$def.key)
+            $v = [string](& $get $a)
+            Q $a "Entra group whose members may sign in to $($def.title)" $v $(if ($v -ne '-' -and $v -notmatch '^[^|]+\|[0-9a-fA-F-]{36}$') { "'-' (nobody yet) or <group name>|<object id>" } else { '' })
+        }
+    } finally { $script:choices = $keepChoices }
+    $v = [string](& $get 'repo')
+    Q 'repo' 'Repository (owner/name)' $v $(if ($v -notmatch '^[\w.-]+/[\w.-]+$') { 'owner/name of the GitHub repository' } else { '' })
+    $v = [string](& $get 'branch')
+    $p = ''
+    if (-not $v) { $p = "the branch that deploys to $($naming.environments.$Env) ('-' = manual runs only)" }
+    elseif ($v -eq '-' -and $Env -eq 'prod') { $p = "$($naming.environments.$Env) deploys from a branch only (e.g. production), not '-'" }
+    elseif ($v -ne '-' -and $v -notmatch '^[A-Za-z0-9._/-]+$') { $p = 'a branch name (letters, digits, . _ / -)' }
+    Q 'branch' "Branch that deploys to $($naming.environments.$Env)" $v $p
+    $v = [string](& $get 'budget')
+    Q 'budget' "Monthly budget of $Env" $v $(if ($v -ne '-' -and -not ($v -match '^\d+$' -and [int64]$v -gt 0)) { "a whole amount (e.g. 150), or '-' for none" } else { '' })
+    if ($v -and $v -ne '-') {
+        $m = [string](& $get 'budgetEmails')
+        $list = @($m.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $bad = -not $list.Count -or @($list | Where-Object { $_ -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$' }).Count
+        Q 'budgetEmails' "Who gets the budget's mails" $m $(if ($bad) { 'e-mail addresses, comma-separated' } else { '' })
+    }
+    # Written by a start, never needed before it.
+    foreach ($a in @(@($defs | Where-Object { $_.ask -eq 'name' -and $_.type -eq 'deploy' } | ForEach-Object { Get-DeployClientIdAnswer ([string]$_.key) }) + @(Get-SignInDefs | ForEach-Object { Get-SignInClientIdAnswer ([string]$_.key); Get-SignInObjectIdAnswer ([string]$_.key) }))) {
+        $v = [string](& $get $a)
+        if ($v -and -not (Test-Guid $v)) { Q $a $a $v 'a GUID (written by a start; leave it out before the first one)' }
+    }
+    return $out
+}
+function Test-SecretKey([string]$Key) { return ($Key -match '(?i)(password|secret|token|apikey|connectionstring)' -and $Key -notmatch 'SignIn|ClientId|ObjectId') }
+function Get-AnswerProblems([string]$Env, $Saved) {
+    $out = @(Get-AnswerQuestions $Env $Saved | Where-Object { $_.Problem } | ForEach-Object { if ($_.Path) { "$($_.Path): $($_.Problem)" } else { $_.Problem } })
+    if ($Saved) { foreach ($p in @($Saved.PSObject.Properties)) { if (Test-SecretKey $p.Name) { $out += "$($p.Name): looks like a secret; answers hold names only (take it out; a secret put in by hand is a name in the map)" } } }
+    return $out
+}
+# Answers in the saved file that no question reads (a resource removed from the map...): warnings only.
+function Get-AnswerWarnings($Saved) {
+    $out = @()
+    if (-not $Saved) { return $out }
+    foreach ($section in @('names', 'groups')) {
+        if (-not $Saved.$section) { continue }
+        foreach ($p in @($Saved.$section.PSObject.Properties)) { if (-not (Get-Def $p.Name)) { $out += "$section.$($p.Name): no resource of the map has this key (left over?)" } }
+    }
+    return $out
+}
+
+# The answers of $Env with every default filled in where $Base has none: the names by the naming rules, the
+# map's sizes and choices, the repository from git's remote. What only a person knows (subscription, SQL admin,
+# budget...) stays empty: -Validate lists it.
+function Get-DefaultAnswers([string]$Env, $Base) {
+    $a = [ordered]@{}
+    if ($Base) { foreach ($p in $Base.PSObject.Properties) { $a[$p.Name] = $p.Value } }
+    $put = { param($n, $value) if (-not $a.Contains($n) -or $null -eq $a[$n]) { $a[$n] = $value } }
+    & $put '$schema' '../answers.schema.json'
+    & $put 'subscriptionId' ''
+    & $put 'location' ([string]$map.regions.default)
+    if (@($defs | Where-Object { $_.armType -eq 'Microsoft.Web/staticSites' }).Count) {
+        $offered = @($map.regions.staticWebApp | ForEach-Object { [string]$_ })
+        $first = [string]$a['location']
+        if ($offered -notcontains $first) { $first = [string]($offered | Select-Object -First 1) }
+        & $put 'staticLocation' $first
+    }
+    & $put 'prefix' ([string]$naming.defaults.prefix)
+    # The sub application names, as Read-Sub's defaults.
+    $subs = [ordered]@{}
+    if ($a['subs']) { foreach ($p in @(Get-JsonProps $a['subs'])) { $subs[$p[0]] = [string]$p[1] } }
+    foreach ($def in @($defs | Where-Object { $_.target })) {
+        $t = [string]$def.target
+        if ($subs.Contains($t)) { continue }
+        $owner = $null
+        if ($def.owner) { $owner = Get-Def ([string]$def.owner) }
+        $defType = [string]$def.type
+        if ($owner) { $defType = [string]$owner.type }
+        $subs[$t] = $(if ($t -ne $defType) { $t } else { '' })
+    }
+    $a['subs'] = $subs
+    $remote = ''
+    $r = Invoke-Native 'git' @('-C', $root, 'remote', 'get-url', 'origin')
+    if ($r.Code -eq 0 -and $r.Text -match 'github\.com[:/](.+?)(\.git)?$') { $remote = $Matches[1] }
+    & $put 'repo' $remote
+    & $put 'branch' $(if ($Env -eq 'prod') { 'production' } else { '-' })
+    & $put 'budget' ''
+    # The resources: their choices first (a "when" depends on them), then names and sizes by the rules.
+    $keep = @{ prefix = $script:prefix; envAbbr = $script:envAbbr; subs = $script:subs; choices = $script:choices }
+    $script:prefix = [string]$a['prefix']
+    $script:envAbbr = $Env
+    $script:subs = $subs
+    $script:choices = [ordered]@{}
+    try {
+        foreach ($def in @($defs | Where-Object { $_.choice })) {
+            & $put ([string]$def.choice.answer) ([string]$def.choice.default)
+            $script:choices[[string]$def.choice.answer] = [string]$a[[string]$def.choice.answer]
+        }
+        $names = [ordered]@{}
+        if ($a['names']) { foreach ($p in @(Get-JsonProps $a['names'])) { $names[$p[0]] = [string]$p[1] } }
+        $groups = [ordered]@{}
+        if ($a['groups']) { foreach ($p in @(Get-JsonProps $a['groups'])) { $groups[$p[0]] = [string]$p[1] } }
+        foreach ($def in $defs) {
+            if (-not (Test-When $def)) { continue }
+            $key = [string]$def.key
+            if (-not $names[$key]) {
+                $target = [string]$def.target
+                $owner = $null
+                if ($def.owner) { $owner = Get-Def ([string]$def.owner) }
+                $pattern = [string](Get-Field $def 'pattern')
+                $for = [string](Get-Field $def 'for')
+                if ($pattern) { $rule = Fill $naming.$pattern $for (Get-Sub $for) } else { $rule = Get-RuleName $def.type $target }
+                if ($owner -and -not $pattern) { $rule = Get-IdentityRuleName $def.type $target ([string]$owner.type) }
+                if ($def.nameDefault) { $rule = [string]$def.nameDefault }
+                $names[$key] = $rule
+            }
+            if ($def.groupParam -and -not $groups.Contains($key)) { $groups[$key] = '' }
+            if ($def.size) { & $put ([string]$def.size.answer) ([string]$def.size.default) }
+            if ($def.admin -and -not $groups[$key]) { & $put ([string]$def.admin.answer) '' }
+        }
+        foreach ($dm in @($map.domains | Where-Object { $_ })) {
+            $default = '-'
+            if ($Env -eq 'prod' -and $dm.prodDefault) { $default = [string]$dm.prodDefault }
+            & $put ([string]$dm.answer) $default
+        }
+        foreach ($mv in @($map.values | Where-Object { $_ })) { & $put ([string]$mv.answer) ([string]$mv.default) }
+        foreach ($def in @(Get-SignInDefs)) { if (Test-When $def) { & $put (Get-SignInGroupAnswer ([string]$def.key)) '-' } }
+        $a['names'] = $names
+        $a['groups'] = $groups
+    } finally {
+        $script:prefix = $keep.prefix; $script:envAbbr = $keep.envAbbr; $script:subs = $keep.subs; $script:choices = $keep.choices
+    }
+    return $a
+}
+
+# A JSON object (a file's answers, or a spec's environments.<env>) merged into ordered answers: names, groups
+# and subs key by key, the rest replaced.
+function Merge-Answers($Into, $From) {
+    foreach ($p in @($From.PSObject.Properties)) {
+        if (@('names', 'groups', 'subs') -contains $p.Name -and (Test-JsonObject $p.Value)) {
+            $section = [ordered]@{}
+            if ($Into.Contains($p.Name) -and $Into[$p.Name]) { foreach ($q in @(Get-JsonProps $Into[$p.Name])) { $section[$q[0]] = $q[1] } }
+            foreach ($q in @($p.Value.PSObject.Properties)) { $section[$q.Name] = [string]$q.Value }
+            $Into[$p.Name] = $section
+        } else { $Into[$p.Name] = $p.Value }
+    }
+}
+
+# Writes the answers of $Env without a run: the file's own, then $Answers (an object), then the defaults.
+# Never calls Azure or GitHub. Returns the problems still open (-Validate's list).
+function Write-PreparedAnswers([string]$Env, $Answers) {
+    if (-not $naming.environments.PSObject.Properties[$Env]) { throw "$Env is no environment of infra/naming.json ($((@($naming.environments.PSObject.Properties | ForEach-Object { $_.Name })) -join ', '))." }
+    $file = Join-Path $infra "environments\$Env.json"
+    $old = Read-Json $file
+    $merged = [ordered]@{}
+    if ($old) { foreach ($p in $old.PSObject.Properties) { $merged[$p.Name] = $p.Value } }
+    if ($Answers) {
+        if ($Answers.PSObject.Properties['budget'] -and $Answers.budget -is [ValueType]) { $Answers.budget = [string]$Answers.budget }
+        Merge-Answers $merged $Answers
+    }
+    $full = Get-DefaultAnswers $Env ([pscustomobject]$merged)
+    $full = Get-OrderedLike $full $old
+    # Secrets never go into answers: refused by their look (a value where a name belongs is caught by the rules).
+    foreach ($k in @($full.Keys)) { if (Test-SecretKey $k) { throw "infra/environments/$Env.json: '$k' looks like a secret; answers hold names only (a vault's secrets by hand are in the map)." } }
+    $text = (ConvertTo-Json -InputObject $full -Depth 10) + "`n"
+    New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+    $before = ''
+    if (Test-Path $file) { $before = [IO.File]::ReadAllText($file) }
+    if ($before -ne $text) {
+        [IO.File]::WriteAllText($file, $text, $utf8)
+        Ok "infra/environments/$Env.json written (commit it)"
+    } else { Ok "infra/environments/$Env.json: no change" }
+    # The deploy workflows follow the environments' branches.
+    & (Join-Path $infra 'generate.ps1') -Check -Quiet
+    if ($LASTEXITCODE -ne 0) {
+        & (Join-Path $infra 'generate.ps1') -Quiet
+        Note "the deploy workflows (.github/workflows) follow the environments' branches: regenerated, commit them too"
+    }
+    return @(Get-AnswerProblems $Env (Read-Json $file))
+}
+
+# -Answers -Environment <env> [-From <answers.json | spec.json>]
+function Invoke-Answers {
+    if (-not $Environment) { throw '-Answers needs -Environment <env>.' }
+    $given = $null
+    if ($From) {
+        if (-not (Test-Path $From)) { throw "No file $From." }
+        $given = Read-Json $From
+        if ($given.PSObject.Properties['environments']) {
+            $given = $given.environments.$Environment
+            if (-not $given) { throw "$From has no environments.$Environment." }
+        }
+    }
+    Head "Answers of $Environment (infra/environments/$Environment.json)"
+    $open = @(Write-PreparedAnswers $Environment $given)
+    return (Write-AnswerReport @{ $Environment = [pscustomobject]@{ Missing = $open; Warnings = @(Get-AnswerWarnings (Read-Json (Join-Path $infra "environments\$Environment.json"))) } } @() $null)
+}
+
+# The Bicep CLI itself (installed by az bicep install): never az bicep, which may look for a newer version online.
+function Get-BicepExe {
+    $c = @(Get-Command bicep -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if ($c) { return [string]$c.Source }
+    $p = Join-Path $HOME '.azure\bin\bicep.exe'
+    if (Test-Path $p) { return $p }
+    return ''
+}
+
+# -Validate [-Environment <env> | -All]: the map, naming.json and each environment's answers complete and
+# consistent, main.bicep and the workflows current, main.bicep compiles and passes the linter. Offline.
+function Invoke-Validate {
+    $mapProblems = @()
+    if (-not $map) { $mapProblems += 'infra/infra.map.json: none yet (.\infra\azure-setup.ps1 -Init)' }
+    else {
+        $keys = @{}
+        foreach ($def in $defs) {
+            if (-not $def.key) { $mapProblems += "a resource without key ($($def.title))"; continue }
+            if ($keys.ContainsKey([string]$def.key)) { $mapProblems += "key $($def.key) is used twice" }
+            $keys[[string]$def.key] = $true
+            if ($def.kind -and -not (Test-Path (Join-Path $infra "catalog\$($def.kind).json"))) { $mapProblems += "$($def.key): kind $($def.kind) has no blueprint (infra/catalog/$($def.kind).json)" }
+            if ($def.type -and -not $naming.types.PSObject.Properties[[string]$def.type]) { $mapProblems += "$($def.key): naming type $($def.type) is not in infra/naming.json" }
+        }
+        # generate.ps1 -Check: main.bicep and the deploy workflows are what the map makes.
+        try {
+            & (Join-Path $infra 'generate.ps1') -Check -Quiet
+            if ($LASTEXITCODE -ne 0) { $mapProblems += "infra/$($map.project.template) or .github/workflows aren't what the map makes: .\infra\generate.ps1" }
+        } catch { $mapProblems += "infra/generate.ps1: $($_.Exception.Message)" }
+        # The Bicep CLI: build and lint (offline).
+        $template = Join-Path $infra ([string]$map.project.template)
+        $bicep = Get-BicepExe
+        if (-not $bicep) { $mapProblems += 'the Bicep CLI is not installed (az bicep install): main.bicep not compiled' }
+        elseif (Test-Path $template) {
+            $b = Invoke-Native $bicep @('build', $template, '--stdout')
+            if ($b.Code -ne 0) { $mapProblems += "infra/$($map.project.template) doesn't compile: $((@(($b.Errors + "`n" + $b.Text) -split "`n" | Where-Object { $_ -match 'Error' }) | Select-Object -First 5) -join '; ')" }
+            $l = Invoke-Native $bicep @('lint', $template)
+            $lintErrors = @((($l.Errors + "`n" + $l.Text) -split "`n") | Where-Object { $_ -match ': Error ' })
+            if ($l.Code -ne 0 -or $lintErrors.Count) { $mapProblems += "infra/$($map.project.template): the linter reports errors: $((@($lintErrors | Select-Object -First 5)) -join '; ')" }
+        }
+    }
+    $envs = @()
+    if ($Environment) { $envs = @($Environment) }
+    else { $envs = @(Get-ChildItem (Join-Path $infra 'environments') -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName } | Where-Object { $naming.environments.PSObject.Properties[$_] }) }
+    $report = [ordered]@{}
+    if ($map) {
+        foreach ($e in $envs) {
+            $saved = Read-Json (Join-Path $infra "environments\$e.json")
+            $report[$e] = [pscustomobject]@{ Missing = @(Get-AnswerProblems $e $saved); Warnings = @(Get-AnswerWarnings $saved) }
+        }
+    }
+    if (-not $Environment -and -not $envs.Count) { $mapProblems += 'no environment has answers yet (infra/environments/<env>.json: .\infra\azure-setup.ps1 -Answers -Environment <env>)' }
+    return (Write-AnswerReport $report $mapProblems 'validate')
+}
+
+# What -Validate and -Answers found: a list (or -Json), exit 0 when nothing is open, else 3.
+function Write-AnswerReport($Report, [string[]]$MapProblems, [string]$What) {
+    $open = @($MapProblems | Where-Object { $_ }).Count
+    foreach ($k in @($Report.Keys)) { $open += @($Report[$k].Missing).Count }
+    $code = $exitDone
+    if ($open) { $code = $exitAnswers }
+    if ($Json) {
+        $envs = [ordered]@{}
+        foreach ($k in @($Report.Keys)) { $envs[$k] = [ordered]@{ complete = -not @($Report[$k].Missing).Count; missing = @($Report[$k].Missing); warnings = @($Report[$k].Warnings) } }
+        [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ ok = -not $open; code = $code; map = @($MapProblems | Where-Object { $_ }); environments = $envs }) -Depth 6))
+        return $code
+    }
+    if ($What -eq 'validate') {
+        Head 'Map'
+        if (@($MapProblems | Where-Object { $_ }).Count) { foreach ($p in $MapProblems) { if ($p) { Missing $p } } }
+        else { Ok "infra/infra.map.json, naming.json, infra/$($map.project.template) and the workflows" }
+    }
+    foreach ($k in @($Report.Keys)) {
+        Head "Answers of $k"
+        if (@($Report[$k].Missing).Count) { foreach ($p in @($Report[$k].Missing)) { Missing $p } }
+        else { Ok "infra/environments/$k.json is complete: a start asks nothing" }
+        foreach ($w in @($Report[$k].Warnings)) { Note "warning: $w" }
+    }
+    Say ''
+    if ($open) { Say "$open open: answer them in infra/environments/<env>.json (infra/answers.schema.json), then -Validate again." 'Yellow' }
+    else { Say 'Complete: nothing is left to answer.' 'Green' }
+    if ($script:ui) { Send ([ordered]@{ t = 'summary'; env = ''; ghEnv = ''; open = @(@($MapProblems | Where-Object { $_ }) + @($Report.Keys | ForEach-Object { $Report[$_].Missing })); code = $code }) }
+    return $code
+}
+
+# --- the plan: one summary, the one place it is written (the terminal, lazybicep and the netmedia skill show it)
+
+# How bad deleting a resource of this type is: irreversible (its data goes) or reversible, and how to undo it.
+function Get-ChangeRisk([string]$ArmType, [string]$Name) {
+    $t = $ArmType.ToLowerInvariant()
+    $irreversible = $null
+    switch -Regex ($t) {
+        '^microsoft\.sql/servers/databases' { $irreversible = 'the database and its data (only a backup still in retention brings it back)' }
+        '^microsoft\.sql/servers$' { $irreversible = 'the SQL server, its databases and their backups' }
+        '^microsoft\.storage/storageaccounts' { $irreversible = 'its blobs, queues, tables and files' }
+        '^microsoft\.servicebus/namespaces' { $irreversible = 'the messages in it' }
+        '^microsoft\.operationalinsights/workspaces' { $irreversible = 'its logs' }
+        '^microsoft\.insights/components' { $irreversible = 'its telemetry' }
+        '^microsoft\.containerregistry/registries' { $irreversible = 'its images' }
+    }
+    if ($irreversible) { return [pscustomobject]@{ Irreversible = $true; Text = "irreversible: data loss - $irreversible" } }
+    switch -Regex ($t) {
+        '^microsoft\.keyvault/vaults/secrets' { return [pscustomobject]@{ Irreversible = $false; Text = "reversible: soft delete keeps it (az keyvault secret recover --name <secret> --vault-name <vault>)" } }
+        '^microsoft\.keyvault/vaults' { return [pscustomobject]@{ Irreversible = $false; Text = "reversible: soft delete keeps it 90 days (az keyvault recover --name $Name), unless it is purged" } }
+        '^microsoft\.appconfiguration/' { return [pscustomobject]@{ Irreversible = $false; Text = "reversible within its soft delete (az appconfig recover --name $Name)" } }
+        '^microsoft\.managedidentity/' { return [pscustomobject]@{ Irreversible = $false; Text = 'reversible: a start makes it again with a new id; its roles and database users are made again' } }
+        '^microsoft\.authorization/roleassignments' { return [pscustomobject]@{ Irreversible = $false; Text = 'reversible: a start assigns it again' } }
+    }
+    return [pscustomobject]@{ Irreversible = $false; Text = 'reversible: a start makes it again (its settings come from the map)' }
+}
+# The property changes of one what-if change: "path: before -> after", values of settings and secrets left out.
+function Get-DeltaLines($Delta, [string]$Prefix, [string]$ResourceId) {
+    $out = @()
+    $hidden = $ResourceId -match '(?i)/(config/appsettings|config/connectionstrings|vaults/[^/]+/secrets|staticSites/[^/]+/config)\b'
+    foreach ($d in @($Delta | Where-Object { $_ })) {
+        $path = [string]$d.path
+        if ($Prefix) { $path = "$Prefix.$path" }
+        if ($path -match '^properties\.(provisioningState|createdAt|lastModified)') { continue }
+        if (@($d.children | Where-Object { $_ }).Count) { $out += @(Get-DeltaLines $d.children $path $ResourceId); continue }
+        $kind = [string]$d.propertyChangeType
+        if ($kind -eq 'Delete' -or $kind -eq 'NoEffect') { continue }
+        $show = { param($v) if ($null -eq $v) { return '(none)' }; if ($v -is [string] -or $v -is [ValueType]) { $s = [string]$v; if ($s.Length -gt 40) { $s = $s.Substring(0, 37) + '...' }; return $s }; return '(...)' }
+        if ($hidden -or $path -match '(?i)(appsettings|connectionstring|password|secret|key|token|\.env\b)') { $out += "$path (changed; value not shown)"; continue }
+        if ($kind -eq 'Create') { $out += "$path = $(& $show $d.after)" }
+        else { $out += "$path`: $(& $show $d.before) -> $(& $show $d.after)" }
+    }
+    return $out
+}
+# A size moving down the map's options (P1v3 -> B1): the def and both sizes, or $null.
+function Get-Downgrade($Change) {
+    $name = ([string]$Change.resourceId -split '/')[-1]
+    foreach ($def in @($defs | Where-Object { $_.size })) {
+        if (-not $script:res[$def.key] -or $script:res[$def.key].Name -ine $name) { continue }
+        foreach ($d in @($Change.delta | Where-Object { $_ })) {
+            $leaf = @($d) + @($d.children | Where-Object { $_ })
+            foreach ($x in $leaf) {
+                if ([string]$x.path -notmatch 'sku\.name$|^name$' -or [string]$x.propertyChangeType -ne 'Modify') { continue }
+                $opts = @($def.size.options | ForEach-Object { [string]$_ })
+                # The options go from small to large; a free tier is the smallest wherever it is listed (-2: unknown).
+                $rank = { param($v) if (@($opts) -notcontains [string]$v) { return -2 }; if ([string]$v -ieq 'free') { return -1 }; return [array]::IndexOf($opts, [string]$v) }
+                $from = & $rank $x.before
+                $to = & $rank $x.after
+                if ($from -gt -2 -and $to -gt -2 -and $to -lt $from) { return [pscustomobject]@{ Def = $def; From = [string]$x.before; To = [string]$x.after } }
+            }
+        }
+    }
+    return $null
+}
+
+# The summary of the plan pass: what will happen, the destructive part set apart, the question. Lines with
+# a Danger flag (red) and NoHash (the cost: prices move, the plan doesn't); the hash of the rest is -PlanHash.
+function Format-Plan {
+    $p = $script:plan
+    $lines = New-Object Collections.ArrayList
+    function L([string]$Text, [string]$Kind = 'text', [switch]$NoHash) { [void]$lines.Add([pscustomobject]@{ Text = $Text; Kind = $Kind; NoHash = [bool]$NoHash }) }
+    $created = 0; $changed = 0; $deleted = 0; $irreversible = 0
+    $danger = New-Object Collections.ArrayList
+    L "Plan for $($p.Env) ($($p.GhEnv))" 'head'
+    L "  Subscription:   $($p.Subscription)"
+    L "  Resource group: $($p.Group) ($(if ($p.GroupState -eq 'new') { 'new' } else { 'exists' })), region $($p.Region)"
+    L ''
+    L 'What will happen' 'head'
+    L "  Azure resources (infra/$($map.project.template))"
+    $template = @()
+    if ($p.WhatIfRan) {
+        $ids = @{}
+        foreach ($c in @($p.Changes)) { $ids["$($c.changeType)|$($c.resourceId)"] = $true }
+        foreach ($c in @($p.Changes)) {
+            $what = ($c.resourceId -split '/providers/')[-1]
+            $type = [string]$c.changeType
+            if ($type -eq 'Create' -and $ids.ContainsKey("Delete|$($c.resourceId)")) { continue } # shown as a replace
+            if ($type -eq 'Create') { $created++; $template += "    create   $what" }
+            elseif ($type -eq 'Modify' -or $type -eq 'Deploy') {
+                $changed++
+                $template += "    change   $what"
+                foreach ($d in @(Get-DeltaLines $c.delta '' ([string]$c.resourceId))) { $template += "               $d" }
+                $down = Get-Downgrade $c
+                if ($down) { [void]$danger.Add([pscustomobject]@{ Text = "DOWNGRADE $what`: $($down.From) -> $($down.To) - reversible: set $($down.Def.size.answer) back to $($down.From) in infra/environments/$($p.Env).json and start again (less capacity until then)"; Irreversible = $false }) }
+            } elseif ($type -eq 'Delete') {
+                $deleted++
+                # Microsoft.Sql/servers/<server>/databases/<db> -> Microsoft.Sql/servers/databases
+                $seg = @($what -split '/')
+                $armType = (@($seg[0]) + @(for ($i = 1; $i -lt $seg.Count; $i += 2) { $seg[$i] })) -join '/'
+                $risk = Get-ChangeRisk $armType (($what -split '/')[-1])
+                $verb = 'DELETE '
+                if ($ids.ContainsKey("Create|$($c.resourceId)")) { $verb = 'REPLACE' ; $risk = [pscustomobject]@{ Irreversible = $risk.Irreversible; Text = "recreated: its address is new; $($risk.Text)" } }
+                if ($risk.Irreversible) { $irreversible++ }
+                $template += "    $($verb.ToLower().Trim().PadRight(8)) $what"
+                [void]$danger.Add([pscustomobject]@{ Text = "$verb $what - $($risk.Text)"; Irreversible = $risk.Irreversible })
+            }
+        }
+    } else {
+        # No what-if (the resource group doesn't exist yet): everything the answers name new is created.
+        foreach ($def in $defs) {
+            $r = $script:res[$def.key]
+            if (-not $r -or -not $r.Name -or $r.Group -or $r.Found -or @('name', 'group') -contains [string]$def.ask) { continue }
+            $created++
+            $template += "    create   $($def.title): $($r.Name)"
+        }
+        # The roles main.bicep gives the apps' identities.
+        foreach ($c in @($map.connections | Where-Object { $_ -and $_.kind -eq 'role' })) {
+            $from = $script:res[[string]$c.from]
+            $to = $script:res[[string]$c.to]
+            if (-not $from -or -not $from.Name -or -not $to -or -not $to.Name) { continue }
+            $fromDef = Get-Def ([string]$c.from)
+            $who = $from.Name
+            if ($fromDef.identity -and $script:res[[string]$fromDef.identity]) { $who = $script:res[[string]$fromDef.identity].Name }
+            foreach ($role in @($c.roles | Where-Object { $_ })) { $created++; $template += "    create   role $role for $who on $($to.Name)" }
+        }
+    }
+    if ($template.Count) { foreach ($t in $template) { L $t } } else { L '    no change: the resources match the template' }
+    foreach ($o in @($p.Overwritten)) {
+        [void]$danger.Add([pscustomobject]@{ Text = "OVERWRITE settings of $($o.App): $(@($o.Settings) -join ', ') - reversible: note their values first (portal: Environment variables); the map's values replace them"; Irreversible = $false })
+    }
+    if ($p.WhatIfRan -and @($p.Changes).Count) {
+        foreach ($d in @($p.Dropped)) {
+            [void]$danger.Add([pscustomobject]@{ Text = "REMOVE settings of $($d.App) that the map doesn't have: $(@($d.Settings) -join ', ') - reversible: note their values first, then add them to the map's appSettings (the template sets the app's settings as a whole)"; Irreversible = $false })
+        }
+    }
+    # Every other step: the changes it asks, by step (the template's deployment is the what-if above).
+    $steps = [ordered]@{}
+    $notDone = @()
+    foreach ($a in @($script:planActions)) {
+        if ($a.Text -match '^(Deploy infra/|Save these answers)') { continue }
+        if ($a.DefaultNo) { $notDone += $a; continue }
+        $step = [string]$a.Step
+        if (-not $step) { $step = 'Answers' }
+        if (-not $steps.Contains($step)) { $steps[$step] = @() }
+        $steps[$step] += $a.Text
+        if ($a.Text -match '^(Create|Register|Trust|Protect|Give|Add|Bind|Let your address)') { $created++ } else { $changed++ }
+    }
+    foreach ($s in @($steps.Keys)) {
+        L "  $s"
+        foreach ($t in @($steps[$s] | Select-Object -Unique)) { L "    $t" }
+    }
+    # What stays open (the next steps by hand; or what follows once the resources exist).
+    $open = @($p.Results | Where-Object { -not $_.Done -and -not $_.Declined } | ForEach-Object { $_.Text } | Select-Object -Unique)
+    if ($open.Count) {
+        L '  Open (done by a later step, by hand, or once the resources exist)' -NoHash
+        foreach ($o in $open) { L "    $o" -NoHash }
+    }
+    if ($notDone.Count) {
+        L '  Not done (they need -Interactive: their default is no)'
+        foreach ($a in $notDone) { L "    $($a.Text)" }
+    }
+    # The secrets put in by hand afterwards: names only.
+    $hand = @(foreach ($vdef in @($defs | Where-Object { $_.secrets })) {
+            $vname = ''
+            if ($script:res[$vdef.key]) { $vname = [string]$script:res[$vdef.key].Name }
+            foreach ($s in @($vdef.secrets | Where-Object { $_ -and $_.by -eq 'hand' })) { "    $vname/$($s.name)$(if ($s.app) { " (read by $($s.app)$(if ($s.setting) { " as $($s.setting)" }))" })" }
+        })
+    if ($hand.Count) { L '  Secrets you put in by hand afterwards (names only; az keyvault secret set ... --file)'; foreach ($h in $hand) { L $h } }
+    if ($null -ne $p.Cost) { L ("  Estimated monthly cost: {0} {1} (list prices, without VAT)" -f ([double]$p.Cost).ToString('0.00'), $Currency) -NoHash }
+    if ($p.Budget) {
+        if ($p.Budget.Amount -eq '-') { L '  Budget: none' } else { L "  Budget: $($p.Budget.Amount) a month, mails to $($p.Budget.Emails)" }
+    }
+    L ''
+    L 'Destructive (deleted, replaced, downgraded, removed or overwritten)' 'head'
+    if ($danger.Count) { foreach ($d in $danger) { L "  $($d.Text)" 'danger' } }
+    else { L '  nothing: no delete, replace, downgrade, removal or overwritten setting' }
+    $sentence = "start $($p.Env)"
+    $question = "You are about to change $($p.Env): $created created, $changed changed, $deleted deleted or replaced - of these, $irreversible irreversible. Type ``$sentence`` to confirm."
+    if ($p.Env -eq 'prod') { $question += " Then type the environment's name ($($p.GhEnv))." }
+    L ''
+    L $question 'question'
+    $hashed = (@($lines | Where-Object { -not $_.NoHash } | ForEach-Object { $_.Text }) -join "`n")
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hash = (-join ($sha.ComputeHash($utf8.GetBytes($hashed)) | ForEach-Object { $_.ToString('x2') })).Substring(0, 12)
+    $lines.Insert(1, [pscustomobject]@{ Text = "  Plan:           $hash (-PlanHash)"; Kind = 'text'; NoHash = $true })
+    return [pscustomobject]@{
+        Env = $p.Env; GhEnv = $p.GhEnv; Hash = $hash; Lines = @($lines); Question = $question; Sentence = $sentence
+        Counts = [ordered]@{ created = $created; changed = $changed; deleted = $deleted; irreversible = $irreversible }
+        Empty = (($created + $changed + $deleted) -eq 0)
+    }
+}
+# The summary on the terminal (bold red for the destructive lines, only on a console and without -NoColor),
+# in lazybicep (line events, Red), or as JSON.
+function Show-Plan($Plan) {
+    if ($Json) {
+        [Console]::Out.WriteLine((ConvertTo-Json -Depth 6 -InputObject ([ordered]@{
+                        environment = $Plan.Env; githubEnvironment = $Plan.GhEnv; planHash = $Plan.Hash; counts = $Plan.Counts
+                        lines = @($Plan.Lines | ForEach-Object { [ordered]@{ text = $_.Text; danger = ($_.Kind -eq 'danger') } })
+                        question = $Plan.Question; confirm = @(@($Plan.Sentence) + @(if ($Plan.Env -eq 'prod') { $Plan.GhEnv }))
+                        start = ".\infra\azure-setup.ps1 -Start -Environment $($Plan.Env) -Confirm $((@(@("'$($Plan.Sentence)'") + @(if ($Plan.Env -eq 'prod') { "'$($Plan.GhEnv)'" }))) -join ',') -PlanHash $($Plan.Hash)"
+                    })))
+        return
+    }
+    if ($script:ui) {
+        foreach ($l in $Plan.Lines) {
+            $color = ''
+            if ($l.Kind -eq 'danger') { $color = 'Red' } elseif ($l.Kind -eq 'head') { $color = 'Cyan' } elseif ($l.Kind -eq 'question') { $color = 'Yellow' }
+            Send ([ordered]@{ t = 'line'; text = $l.Text; color = $color })
+        }
+        Send ([ordered]@{ t = 'plan'; env = $Plan.Env; planHash = $Plan.Hash; counts = $Plan.Counts; question = $Plan.Question })
+        return
+    }
+    $esc = [char]27
+    $color = -not $NoColor -and -not [Console]::IsOutputRedirected
+    [Console]::Out.WriteLine('')
+    foreach ($l in $Plan.Lines) {
+        if ($color -and $l.Kind -eq 'danger') { [Console]::Out.WriteLine("$esc[1;31m$($l.Text)$esc[0m") }
+        elseif ($color -and $l.Kind -eq 'head') { [Console]::Out.WriteLine("$esc[1;36m$($l.Text)$esc[0m") }
+        elseif ($color -and $l.Kind -eq 'question') { [Console]::Out.WriteLine("$esc[1m$($l.Text)$esc[0m") }
+        else { [Console]::Out.WriteLine($l.Text) }
+    }
+}
+# The one confirmation: the sentence typed (never a default), for production also the environment's name;
+# or -Confirm with -PlanHash. 0 = confirmed, else the exit code.
+function Read-PlanConfirmation($Plan) {
+    $wanted = @($Plan.Sentence)
+    if ($Plan.Env -eq 'prod') { $wanted += $Plan.GhEnv }
+    if ($Confirm) {
+        if ($PlanHash -ne $Plan.Hash) { Say "The plan is not the one shown (-PlanHash $PlanHash, now $($Plan.Hash)): nothing was changed. Show it again and confirm the new one." 'Yellow'; return $exitPlanChanged }
+        for ($i = 0; $i -lt $wanted.Count; $i++) {
+            if ($Confirm.Count -ne $wanted.Count -or $Confirm[$i] -cne $wanted[$i]) { Say "Not confirmed: -Confirm must be $((@($wanted | ForEach-Object { "'$_'" })) -join ', '). Nothing was changed." 'Yellow'; return $exitNotConfirmed }
+        }
+        Note "confirmed: $($Confirm -join ', ') (plan $($Plan.Hash))"
+        return 0
+    }
+    $script:canGoBack = $false
+    try {
+        $a = Read-Answer "  Type ``$($Plan.Sentence)`` to confirm: " ([ordered]@{ kind = 'text'; question = $Plan.Question; default = ''; options = @() })
+        if ($a -cne $Plan.Sentence) { Say "Not confirmed ('$a'): nothing was changed." 'Yellow'; return $exitNotConfirmed }
+        if ($Plan.Env -eq 'prod') {
+            $b = Read-Answer "  Production: type the environment's name ($($Plan.GhEnv)): " ([ordered]@{ kind = 'text'; question = "Production: type the environment's name ($($Plan.GhEnv))"; default = ''; options = @() })
+            if ($b -cne $Plan.GhEnv) { Say "Not confirmed ('$b'): nothing was changed." 'Yellow'; return $exitNotConfirmed }
+        }
+    } catch {
+        if ($_.Exception.Message -eq $backSignal) { Say 'Not confirmed: nothing was changed.' 'Yellow'; return $exitNotConfirmed }
+        if ($_.Exception.Message -like 'The input ended*') { Say 'Not confirmed (no answer): nothing was changed.' 'Yellow'; return $exitNotConfirmed }
+        throw
+    }
+    return 0
+}
+
+# Dry run, check and start. With complete saved answers a start is two passes: the plan (a dry run, recording
+# what it would do), the summary and its one confirmation, then the run with each step's own answer. Otherwise
+# (answered the usual way) the first pass is the run itself.
+function Invoke-SetupModes {
+    $script:passEnv = $null
+    $script:planSignature = $null
+    $script:recoverVaults.Clear()
+    $script:readyNoted = @{}
+    $script:planActions.Clear()
+    $script:planProblems.Clear()
+    $script:confirmed = $false
+    if ($script:mode -eq 'check') { return Invoke-Setup }
+    $script:planning = $true
+    $script:readOnly = $true
+    $code = Invoke-Setup
+    if (-not $script:planning) { return $code } # not prepared: that was the run
+    $script:planning = $false
+    if ($script:planProblems.Count) { Stop-Answers @($script:planProblems) }
+    $plan = Format-Plan
+    Show-Plan $plan
+    if ($script:mode -eq 'dryrun' -or $SummaryOnly) {
+        if (-not $Json -and -not $script:ui) { Say ''; Say "Nothing was changed. A start shows this summary again and asks it once." 'Cyan' }
+        if ($script:ui) { Send ([ordered]@{ t = 'summary'; env = $plan.Env; ghEnv = $plan.GhEnv; open = @($script:plan.Results | Where-Object { -not $_.Done } | ForEach-Object { $_.Text }); code = $code }) }
+        if ($SummaryOnly) { return $exitDone }
+        return $code
+    }
+    if ($plan.Empty -and -not $Confirm) { Note 'nothing to change: no confirmation needed' }
+    else {
+        $c = Read-PlanConfirmation $plan
+        if ($c -ne 0) {
+            if ($script:ui) { Send ([ordered]@{ t = 'summary'; env = $plan.Env; ghEnv = $plan.GhEnv; open = @('not confirmed: nothing was changed'); code = $c; cancelled = $true }) }
+            return $c
+        }
+    }
+    # The run: the same answers, each step's own default answer, nothing asked.
+    $script:results.Clear()
+    $script:dnsTodo.Clear()
+    $script:readOnly = $false
+    $script:confirmed = $true
+    $script:lastAuto = $null
+    $script:readyNoted = @{}
+    $script:planActions.Clear()
+    Say ''
+    Say "Starting $($plan.Env) (plan $($plan.Hash)): every step, nothing asked." 'Cyan'
+    try { return Invoke-Setup }
+    catch {
+        if ($_.Exception.Message -ne $planChangedSignal) { throw }
+        # Azure changed between the plan and the deployment: stop before it, and show the plan as it is now.
+        $script:confirmed = $false
+        $script:planning = $true
+        $script:readOnly = $true
+        $script:results.Clear()
+        $script:dnsTodo.Clear()
+        $script:lastAuto = $null
+        $script:readyNoted = @{}
+        $script:planSignature = $null
+        Invoke-Setup | Out-Null
+        $script:planning = $false
+        Say ''
+        Say 'The plan changed since it was confirmed (the what-if is different): nothing was deployed. The plan now:' 'Yellow'
+        Show-Plan (Format-Plan)
+        return $exitPlanChanged
+    }
+}
+
 function Invoke-Setup {
-    if (-not $script:replaying) {
+    if (-not $script:replaying -and -not $script:confirmed) {
         switch ($script:mode) {
             'dryrun' { Say 'Dry run: every question is asked, nothing is changed or saved.' 'Cyan' }
             'check' { Say 'Check: the saved answers, no questions, nothing is changed.' 'Cyan' }
-            default { Say 'Start: every change is asked first.' 'Cyan' }
+            default { Say 'Start: every change is asked first (complete saved answers: one summary, one confirmation).' 'Cyan' }
         }
         if ($script:mode -ne 'check') { Say "Enter accepts the value in brackets; '<' goes back to the previous question." 'Cyan' }
     }
@@ -4127,6 +4983,7 @@ function Invoke-Setup {
     $imageUnknown = @()
     $signInPassed = @{}
     $paramsFile = $null
+    $script:plan = New-PlanState
 
     Head 'Environment'
     $envs = @($naming.environments.PSObject.Properties | ForEach-Object { $_.Name })
@@ -4136,7 +4993,11 @@ function Invoke-Setup {
         if (-not $envs.Count) { throw 'No environment is set up yet (infra/environments/ is empty): run a dry run or start first.' }
     }
     foreach ($e in $envs) { Note ("{0,-5} {1}" -f $e, $naming.environments.$e) }
-    if ($Environment -and $envs -contains $Environment) {
+    if ($script:passEnv) {
+        # The run after the plan (a start without questions): the plan's environment.
+        $script:envAbbr = $script:passEnv
+        Note "environment: $($script:passEnv)"
+    } elseif ($Environment -and $envs -contains $Environment) {
         $script:envAbbr = $Environment
         Note "environment: $Environment"
     } elseif ($script:mode -eq 'check' -and $envs.Count -eq 1) {
@@ -4159,6 +5020,22 @@ function Invoke-Setup {
     $envFile = Join-Path $infra "environments\$envAbbr.json"
     $script:saved = Read-Json $envFile
     $saved = $script:saved
+    # Prepared answers (infra/LAZYBICEP.md, "A start without questions"): complete ones are used without a
+    # question; incomplete ones are asked when someone can answer, else the run stops here, before Azure (exit 3).
+    $script:prepared = $false
+    if (@('start', 'dryrun') -contains $script:mode -and -not $Interactive) {
+        $open = @(Get-AnswerProblems $envAbbr $saved)
+        if (-not $open.Count) {
+            $script:prepared = $true
+            Note "the saved answers of $envAbbr are complete: no questions"
+        } elseif (-not (Test-CanAsk)) { Stop-Answers $open }
+    }
+    if (-not $script:prepared -and $script:planning) {
+        # Answered the usual way: the plan pass becomes the run itself (nothing has been looked up yet).
+        $script:planning = $false
+        $script:readOnly = $script:mode -ne 'start'
+    }
+    if ($script:prepared) { $script:passEnv = $envAbbr }
     Assert-SavedNames $saved "infra/environments/$envAbbr.json"
     $script:fromCopy = $false # answers of another environment, not saved for this one yet
     $script:copyBranch = ''
@@ -4185,7 +5062,8 @@ function Invoke-Setup {
         Note "imported: $($saved.imported)"
     }
     # Saved answers: keep them all (the default; each is shown in grey) or go through the questions.
-    if ($saved -and -not $script:fromCopy -and $script:mode -ne 'check') {
+    if ($script:prepared) { $script:auto = $true }
+    elseif ($saved -and -not $script:fromCopy -and $script:mode -ne 'check') {
         $change = (Read-Answer "  The answers of $envAbbr are saved. Change anything? [y/N] " ([ordered]@{ kind = 'confirm'; question = "The answers of $envAbbr are saved. Change anything?"; default = 'n' })).ToLower()
         $script:auto = -not $change.StartsWith('y')
         if ($script:auto) { Note 'keeping the saved answers' }
@@ -4205,6 +5083,11 @@ function Invoke-Setup {
     }
     $guess = -1
     for ($i = 0; $i -lt $subs.Count; $i++) { if ($saved -and $subs[$i].id -eq $saved.subscriptionId) { $guess = $i } }
+    # Prepared answers name their subscription (and tenant): never another one in its place.
+    if ($script:prepared) {
+        if ($guess -lt 0) { Stop-Answers @("subscriptionId: $($saved.subscriptionId) is not one of the subscriptions the Azure CLI's account can use (az login --tenant <tenant>, az account list)") }
+        if ($saved.tenantId -and [string]$subs[$guess].tenantId -ne [string]$saved.tenantId) { Stop-Answers @("tenantId: $($saved.tenantId), but subscription $($saved.subscriptionId) is in tenant $($subs[$guess].tenantId)") }
+    }
     if ($guess -lt 0 -and $map.project.subscriptionMatch) { for ($i = 0; $i -lt $subs.Count; $i++) { if ($guess -lt 0 -and $subs[$i].name -match $map.project.subscriptionMatch) { $guess = $i } } }
     if ($guess -lt 0) { for ($i = 0; $i -lt $subs.Count; $i++) { if ($subs[$i].isDefault) { $guess = $i } } }
     $n = 0
@@ -4222,6 +5105,7 @@ function Invoke-Setup {
     if (-not $login) { $login = 'https://login.microsoftonline.com' }
     $script:vals['loginEndpoint'] = $login.TrimEnd('/') + '/'
     Ok "subscription $($chosen.name)"
+    $script:plan.Subscription = "$($chosen.name) ($subscription)"
 
     Head 'Prefix (infra/README.md, "Naming")'
     while ($true) {
@@ -4266,6 +5150,9 @@ function Invoke-Setup {
     $state = 'new'
     if ($rgExists) { $state = 'exists' }
     Note "resource group ${rgName}: $state ($location)"
+    $script:plan.Group = $rgName
+    $script:plan.GroupState = $state
+    $script:plan.Region = $location
     Mark $rgDef.key $rgName $state ''
     $script:res[$rgDef.key] = [pscustomobject]@{ Name = $rgName; Group = ''; Found = $null }
     $hasStatic = [bool]@($defs | Where-Object { $_.armType -eq 'Microsoft.Web/staticSites' }).Count
@@ -4342,6 +5229,7 @@ function Invoke-Setup {
         }
         if ($base) { Note "X $repo has no branch $branch yet (a start offers to create it from $base; or '-')" }
         else { Note "X $repo has no branch $branch (create it first, or '-')" }
+        if ($script:prepared) { Stop-Answers @("branch: $repo has no branch $branch (create it first, or '-')") }
         if ($script:readOnly) { break }
     }
     if ($branch -eq '-') { Note "GitHub environment $ghEnv, manual runs only" } else { Note "GitHub environment $ghEnv, deployed from $branch" }
@@ -4358,6 +5246,8 @@ function Invoke-Setup {
     # The estimate first: the monthly budget's default comes from it.
     Write-CostEstimate $location $staticLocation
     $budget = Read-Budget $saved $envAbbr
+    $script:plan.Cost = $script:costTotal
+    $script:plan.Budget = $budget
     $answers = [ordered]@{
         subscriptionId = $subscription
         location       = $location
@@ -4372,6 +5262,8 @@ function Invoke-Setup {
     foreach ($k in $script:choices.Keys) { $answers[$k] = $script:choices[$k] }
     $answers.names = $names
     $answers.groups = $groups
+    # Kept as they are: the schema an editor checks the file with, and the tenant prepared answers name.
+    foreach ($k in @('$schema', 'tenantId')) { if ($saved -and -not $script:fromCopy -and $saved.PSObject.Properties[$k]) { $answers[$k] = $saved.$k } }
     $answers = Get-OrderedLike $answers $saved
 
     $newJson = ConvertTo-Json -InputObject $answers -Depth 10 -Compress
@@ -4575,7 +5467,8 @@ function Invoke-Setup {
             if (@('Microsoft.Web/sites', $containerAppType) -contains [string]$def.armType -and -not $script:apps[$def.key]) { continue }
             $have = Get-AppSettings $def.key
             $wrong = @()
-            foreach ($s in @(Get-ExpectedSettings $def)) {
+            $expectedSettings = @(Get-ExpectedSettings $def)
+            foreach ($s in $expectedSettings) {
                 $value = $have[$s.name]
                 # A container app's Key Vault secret is a secret reference: there by name, its value never read.
                 if ($def.armType -eq $containerAppType -and $value -and $value.StartsWith($secretRefMark)) { continue }
@@ -4591,8 +5484,24 @@ function Invoke-Setup {
             }
             $wrong = @($wrong | Select-Object -Unique)
             if ($wrong.Count) { $changes += [pscustomobject]@{ changeType = 'Modify'; resourceId = "/providers/$($def.armType)/$($script:res[$def.key].Name)/config/appsettings ($($wrong -join ', '))" } }
+            # For the plan (names only, never values): settings a deployment overwrites (they have a value now), and
+            # those it drops - the template sets an App Service's and a container app's settings as a whole.
+            $overwritten = @($wrong | Where-Object { $have[$_] })
+            if ($overwritten.Count) { [void]$script:plan.Overwritten.Add([pscustomobject]@{ App = [string]$script:res[$def.key].Name; Settings = $overwritten }) }
+            if (@('Microsoft.Web/sites', $containerAppType) -contains [string]$def.armType) {
+                $known = @($expectedSettings | ForEach-Object { [string]$_.name })
+                $dropped = @($have.Keys | Where-Object { $known -notcontains $_ } | Sort-Object)
+                if ($dropped.Count) { [void]$script:plan.Dropped.Add([pscustomobject]@{ App = [string]$script:res[$def.key].Name; Settings = $dropped }) }
+            }
         }
         $changes += $later
+        # The plan's what-if; the run after it deploys only the same changes (else it stops: the plan changed).
+        $script:plan.WhatIfRan = $true
+        $script:plan.WhatIf = @($whatIf.changes | Where-Object { Test-RealChange $_ })
+        $script:plan.Changes = @($changes)
+        $signature = Get-ChangeSignature $changes
+        if ($script:planning) { $script:planSignature = $signature }
+        elseif ($script:confirmed -and $null -ne $script:planSignature -and $signature -ne $script:planSignature) { throw $planChangedSignal }
         if (-not $changes.Count) { Ok "resources match infra/$($map.project.template)" }
         else {
             foreach ($c in $changes) { Note ("{0,-8} {1}" -f $c.changeType, ($c.resourceId -split '/providers/')[-1]) }
@@ -4645,7 +5554,7 @@ function Invoke-Setup {
         }
         if ($redeploy.Count) {
             $signInNames = (@($redeploy | ForEach-Object { $script:res[$_.key].Name })) -join ', '
-            if ($script:readOnly -or -not $paramsFile) { Missing "sign-in of ${signInNames}: main.bicep runs again with its client id (authConfigs; a start does it)" }
+            if ($script:readOnly -or -not $paramsFile) { Add-PlanAction "Deploy infra/$($map.project.template) again so the sign-in is in front of $signInNames"; Missing "sign-in of ${signInNames}: main.bicep runs again with its client id (authConfigs; a start does it)" }
             else {
                 $values = @{}
                 foreach ($def in $redeploy) { $values["$($def.key)SignInClientId"] = [string]$script:choices[(Get-SignInClientIdAnswer $def.key)] }
@@ -4739,6 +5648,9 @@ function Invoke-Setup {
                 Ok "federated credential $subject created"
             } else { Missing "federated credential $subject" }
         }
+    } else {
+        # Its app registration comes in this start: what follows it, for the plan.
+        Add-PlanAction "Create the service principal of $deployApp and trust GitHub Actions of $repo, environment $ghEnv (repo:${repo}:environment:$ghEnv)"
     }
 
     # The role GitHub Actions' app registration needs on each app it deploys (the map's deployRoles).
@@ -4747,7 +5659,10 @@ function Invoke-Setup {
     foreach ($deployRole in @($map.github.deployRoles | Where-Object { $_ })) {
         $roleTargetId = Get-ResourceId ([string]$deployRole.resource)
         $roleTargetName = $script:res[$deployRole.resource].Name
-        if (-not ($principal -and $roleTargetId)) { continue }
+        if (-not ($principal -and $roleTargetId)) {
+            if ($roleTargetName) { Add-PlanAction "Let $deployApp deploy to $roleTargetName ($($deployRole.role)), once both exist" }
+            continue
+        }
         $role = [string]$deployRole.role
         if (@(Invoke-Az @('role', 'assignment', 'list', '--assignee', $principal.id, '--scope', $roleTargetId, '--role', $role)) | Where-Object { $_ }) { Ok "$role on $roleTargetName" }
         elseif (Confirm-Step "Let $deployApp deploy to $roleTargetName ($role)?") {
@@ -4758,6 +5673,9 @@ function Invoke-Setup {
 
     # The deploys that run migrations: the app registration's database user (it changes the schema).
     $migrating = @(Get-MigratingDeploys)
+    if ($migrating.Count -and -not $entra -and -not $deployRefused) {
+        foreach ($dbKey in @($migrating | ForEach-Object { $_.Database } | Select-Object -Unique)) { Add-PlanAction "Create the database user $deployApp in $($script:res[$dbKey].Name) (db_ddladmin, db_datareader, db_datawriter: GitHub Actions runs the migrations as it), once the app registration exists" }
+    }
     if ($migrating.Count -and $entra -and -not $deployRefused) {
         try { foreach ($dbKey in @($migrating | ForEach-Object { $_.Database } | Select-Object -Unique)) { Grant-DeployDatabaseUser $dbKey $deployApp $entra.appId } }
         finally { Close-SqlFirewall }
@@ -4876,6 +5794,11 @@ function Invoke-Setup {
                     } else { Missing $t.Name }
                 }
             }
+        } else {
+            # The environment comes in this start: what follows it, for the plan.
+            $policyText = 'any branch can deploy (manual runs)'
+            if ($branch -ne '-') { $policyText = "only $branch deploys (and $branch protected by a ruleset$(if ($envAbbr -ne 'prod') { ', asked' }))" }
+            Add-PlanAction "GitHub environment ${ghEnv}: $policyText; variables $((@($vars.Keys)) -join ', ')$(if (@($tokens).Count) { "; secrets $((@($tokens | ForEach-Object { $_.Name })) -join ', ')" })"
         }
     } else {
         Note 'The GitHub CLI is not installed or not signed in (winget install GitHub.cli, gh auth login, then run'
@@ -4899,20 +5822,27 @@ function Invoke-Setup {
     # Its workflow runs with push-only, then main.bicep deploys the pushed image with the app's settings, secrets and
     # probes; every later run of the workflow changes the image by itself.
     $firstDefs = @($defs | Where-Object { $_.armType -eq $containerAppType -and $_.deploy -and $_.deploy.workflow -and $script:apps[$_.key] -and (Test-PlaceholderImage (Get-AppImage $script:apps[$_.key])) })
+    # The plan: a container app the run makes gets its first image in the same run.
+    $laterDefs = @()
+    if ($script:planning) { $laterDefs = @($defs | Where-Object { $_.armType -eq $containerAppType -and $_.deploy -and $_.deploy.workflow -and -not $script:apps[$_.key] }) }
+    if ($laterDefs.Count) {
+        Head 'First image (container apps)'
+        foreach ($def in $laterDefs) { Add-PlanLater "Give $($script:res[$def.key].Name) its first image: run $($def.deploy.workflow) with push-only, then deploy it with main.bicep, once the app and its sign-in exist"; Missing "$($script:res[$def.key].Name): its first image comes once the app exists" }
+    }
     if ($firstDefs.Count) {
         Head 'First image (container apps)'
         foreach ($def in $firstDefs) {
             $cname = [string]$script:res[$def.key].Name
             $wf = [string]$def.deploy.workflow
             $clientId = [string]$script:choices[(Get-SignInClientIdAnswer $def.key)]
-            if ((Test-SignInOn $def) -and -not (Test-SignInReady $def $clientId)) { Missing "${cname}: its first image waits for the sign-in in front of it (above)"; continue }
+            if ((Test-SignInOn $def) -and -not (Test-SignInReady $def $clientId)) { Add-PlanLater "Give $cname its first image: run $wf with push-only, then deploy it with main.bicep, once its sign-in is in front of it"; Missing "${cname}: its first image waits for the sign-in in front of it (above)"; continue }
             $lack = @(Get-MissingMapSecrets $def)
             if ($lack.Count) {
                 $script:lackingSecrets[$def.key] = $lack
                 Missing "${cname}: its first image waits for its Key Vault secrets ($((@($lack | ForEach-Object { "$($_.Vault)/$($_.Secret)" })) -join ', '); the next steps say how)"
                 continue
             }
-            if ($script:readOnly) { Missing "${cname}: still the placeholder (a start runs $wf with push-only and deploys its image)"; continue }
+            if ($script:readOnly) { Add-PlanAction "Give $cname its first image: run $wf with push-only, then deploy it with main.bicep"; Missing "${cname}: still the placeholder (a start runs $wf with push-only and deploys its image)"; continue }
             if (-not $haveGh -or -not $paramsFile -or $imageUnknown.Count) { Missing "${cname}: still the placeholder (run $wf with push-only, then start again)"; continue }
             if (-not (Confirm-Step "Give $cname its first image: run $wf with push-only on $(if ($branch -ne '-') { $branch } else { 'the default branch' }) (a few minutes), then deploy it with main.bicep?")) { Missing "${cname}: still the placeholder"; continue }
             $image = Invoke-FirstImageBuild $def $repo $branch $ghEnv
@@ -5172,9 +6102,11 @@ function Invoke-Setup {
         foreach ($u in $users) { $lines += "DROP USER [$($u.User.Replace(']', ']]'))];   -- in $($u.Database) on $($u.Server), as its Entra admin" }
         Add-Step "Remove the old identity's access of $a" 'this PowerShell window (az), and the databases named (SSMS or the portal''s query editor)' $lines
     }
+    $script:plan.Steps = @($steps)
     if ($steps.Count) {
         Head 'Next steps (by hand)'
         if ($script:ui) { Send ([ordered]@{ t = 'steps'; items = @($steps) }) }
+        elseif ($script:quiet) { }
         else {
             for ($i = 0; $i -lt $steps.Count; $i++) {
                 Write-Host ''
@@ -5189,6 +6121,11 @@ function Invoke-Setup {
     $open = @($script:results | Where-Object { -not $_.Done })
     $code = 0
     if ($open.Count) { $code = 1 }
+    $script:plan.Env = $envAbbr
+    $script:plan.GhEnv = $ghEnv
+    $script:plan.Results = @($script:results)
+    # The plan pass: its summary follows (Format-Plan), then the run's own end.
+    if ($script:quiet -or $script:planning) { return $code }
     if ($script:ui) {
         Send ([ordered]@{ t = 'summary'; env = $envAbbr; ghEnv = $ghEnv; open = @($open | ForEach-Object { $_.Text }); code = $code })
         return $code
@@ -5419,6 +6356,10 @@ function Invoke-Remove {
 
 # What to do: a switch, else the help and then the menu.
 function Select-Mode {
+    if ($Validate) { return 'validate' }
+    if ($Answers) { return 'answers' }
+    # -SummaryOnly is a start's plan pass and its summary (the same text and hash as the start), then nothing.
+    if ($SummaryOnly) { return 'start' }
     if ($DryRun) { return 'dryrun' }
     if ($Check) { return 'check' }
     if ($Start) { return 'start' }
@@ -5449,13 +6390,22 @@ function Select-Mode {
     }
 }
 
-$code = 1
+$code = $exitError
 try {
-    if (-not $script:ui) { Show-Author }
+    if (-not $script:ui -and -not $Json) { Show-Author }
     $script:mode = Select-Mode
-    if (-not $map -and @('init', 'quit') -notcontains $script:mode) { throw 'There is no infra/infra.map.json yet: start the project with .\infra\azure-setup.ps1 -Init (or .\infra\lazybicep.ps1).' }
+    # A confirmation given in advance only goes with its plan, and never with the questions.
+    if ($Confirm -and -not $PlanHash) { throw '-Confirm needs -PlanHash (the hash printed with the summary it confirms).' }
+    if (($Confirm -or $SummaryOnly) -and $Interactive) { throw '-Confirm and -SummaryOnly need the prepared answers: not with -Interactive.' }
+    if ($Confirm -and $script:mode -ne 'start') { throw '-Confirm goes with -Start.' }
+    if (($Confirm -or $SummaryOnly -or ($Json -and @('start', 'dryrun') -contains $script:mode)) -and -not $Environment) { throw '-Confirm, -SummaryOnly and -Json need -Environment (nothing is asked).' }
+    # powershell -File passes -Confirm "start prod","production" as one string: the same confirmation.
+    if ($Confirm) { $Confirm = @($Confirm | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    if (-not $map -and @('init', 'quit', 'validate') -notcontains $script:mode) { throw 'There is no infra/infra.map.json yet: start the project with .\infra\azure-setup.ps1 -Init (or .\infra\lazybicep.ps1).' }
     if ($script:mode -eq 'quit') { $code = 0 }
     elseif ($script:mode -eq 'remove') { $code = Invoke-Remove }
+    elseif ($script:mode -eq 'validate') { $code = Invoke-Validate }
+    elseif ($script:mode -eq 'answers') { $code = Invoke-Answers }
     else {
         # The map's modes write files only at their end, so '<' works in them too until then.
         $mapMode = @('init', 'addresource', 'removeresource') -contains $script:mode
@@ -5474,7 +6424,7 @@ try {
                     'init' { $code = Invoke-Init }
                     'addresource' { $code = Invoke-AddResource }
                     'removeresource' { $code = Invoke-RemoveResource }
-                    default { $code = Invoke-Setup }
+                    default { $code = Invoke-SetupModes }
                 }
                 break
             } catch {
@@ -5494,8 +6444,26 @@ try {
     }
 }
 catch {
-    if ($script:ui) { Send ([ordered]@{ t = 'error'; text = $_.Exception.Message }) }
-    else { Write-Host ''; Write-Host $_.Exception.Message -ForegroundColor Red }
+    if ($_.Exception.Message -eq $answersSignal) {
+        # The answers can't be used without questions: what is missing; nothing in Azure was changed.
+        $code = $exitAnswers
+        $list = @($script:answerProblems)
+        $what = "The answers of $($script:envAbbr) are incomplete or unusable: nothing was changed. Answer them in infra/environments/$($script:envAbbr).json (or run with -Interactive), then .\infra\azure-setup.ps1 -Validate."
+        if ($Json) { [Console]::Out.WriteLine((ConvertTo-Json -Depth 4 -InputObject ([ordered]@{ ok = $false; code = $code; environment = $script:envAbbr; missing = $list; message = $what }))) }
+        elseif ($script:ui) {
+            foreach ($l in $list) { Send ([ordered]@{ t = 'missing'; text = $l }) }
+            Send ([ordered]@{ t = 'error'; text = $what })
+        } else {
+            Write-Host ''
+            Write-Host $what -ForegroundColor Yellow
+            foreach ($l in $list) { Write-Host "  -- $l" -ForegroundColor Yellow }
+        }
+    } else {
+        $code = $exitError
+        if ($Json) { [Console]::Out.WriteLine((ConvertTo-Json -InputObject ([ordered]@{ ok = $false; code = $code; error = $_.Exception.Message }))) }
+        elseif ($script:ui) { Send ([ordered]@{ t = 'error'; text = $_.Exception.Message }) }
+        else { Write-Host ''; Write-Host $_.Exception.Message -ForegroundColor Red }
+    }
 }
 finally {
     if ($script:sqlRules.Count) { try { Close-SqlFirewall } catch { } }

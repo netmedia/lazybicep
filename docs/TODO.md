@@ -62,6 +62,31 @@ These need an Azure sign-in and a real terminal; they were tested offline only (
       the start should add its own identity, grant the roles, switch the app, and list the old identity's role
       assignments and SQL users in the next steps. Check the app keeps working during the switch.
 
+### 0.3.0: prepared answers and a start without questions (tested with a fake `az`/`gh` only)
+
+- [ ] **The summary against a real what-if.** `-SummaryOnly -Environment test` of a real project, on a group
+      that exists: are creates, changes (property paths), deletes and replaces classified right, are the
+      irreversible ones (SQL, storage, Service Bus, logs, registry) marked, and are the settings shown by name
+      only?
+- [ ] **Dropped and overwritten app settings.** A setting added in the portal (not in the map) should appear
+      under Destructive as REMOVE (reversible); a changed value as OVERWRITE.
+- [ ] **The two-pass start.** `-Start -Environment test` with complete answers: one summary, `start test`, then
+      every step without a question; a second start with the same answers should show "nothing to change" and
+      ask nothing. Check that the plan's actions match what the run did.
+- [ ] **The plan hash between two runs.** `-SummaryOnly` twice on an unchanged environment gives the same hash;
+      a change in the portal in between gives exit 5 with `-Confirm ... -PlanHash <old>`.
+- [ ] **Production's confirmation** (`start prod`, then `production`) in the console and in lazybicep (the
+      question is a text field without a default there).
+- [ ] **A saved name that is taken** (another subscription's Key Vault or storage name): the start should stop
+      with exit 3 before the confirmation, naming the answer.
+
+### Next (PR 2, 0.3.1)
+
+- [ ] **`-Init -ImportBicep`**: a map from an existing project's Bicep.
+- [ ] **`-Project <folder>`** for `lazybicep` and the TUI.
+- [ ] **Workflows per app per environment**: confirm what `generate.ps1` writes (one deploy workflow per app,
+      every environment's `branch`) and document the default branches.
+
 ## Left out on purpose (later)
 
 - [ ] **Front Door: custom domain.** A custom domain on the endpoint with Front Door's managed certificate
