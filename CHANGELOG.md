@@ -58,6 +58,20 @@ Milestone D, the interactive runs (what lazybicep does, over the `-Ui` protocol)
 - Tests: the protocol client against recorded `-Ui` runs (a dry run, questions, a step back); in VS Code a dry
   run and an Add resource answered with its defaults.
 
+Milestone E, delivery:
+
+- **The `.vsix`**: `npm run package` in `vscode/` (`vsce`; the bundle, the schemas, README and LICENSE only).
+  Internal, no Marketplace: `code --install-extension lazybicep-<version>.vsix`.
+- **CI** (`.github/workflows/ci.yml`, every pull request and `develop`): the kit's tests in Windows PowerShell 5.1
+  and PowerShell 7, the extension's types, unit tests, the extension in VS Code, and the `.vsix` as an artifact.
+  Offline (the fake `az` and `gh`).
+- **Release** (`.github/workflows/release.yml`): a tag `v<version>` (equal to `infra/kit.json` and
+  `vscode/package.json`, on `develop` or `main`, else it fails) builds the `.vsix` with CI's extension tests and
+  attaches it to the GitHub release of that tag. The build has a read-only token; only the job that attaches it
+  may write.
+- **The developer guide** has a section on the extension (install, the editor, the plan and its start, the
+  runs); the Word guide rebuilt.
+
 ## 0.3.1
 
 The agent's other two inputs: a project's own Bicep template, and a project folder to open.

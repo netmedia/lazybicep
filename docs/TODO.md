@@ -92,10 +92,16 @@ These need an Azure sign-in and a real terminal; they were tested offline only (
 - [ ] **`lazybicep.exe -Project`** from the release build (only the script was tested): opening another
       project's folder, its `✓` / `N open`, then a dry run.
 
-### Later (0.4.0)
+### 0.4.0: the VS Code extension (tested offline: fake `az` and `gh`, a real VS Code)
 
-- [ ] **A VS Code extension** (full release, internal `.vsix`): plan in
-      [plans/vscode-extension.md](plans/vscode-extension.md). Milestones A-D done (kit prerequisites, the editor, plan and start, the interactive runs); E (delivery) next.
+- [ ] **The `.vsix` from the release.** Tag `v0.4.0`, then check the release carries `lazybicep-0.4.0.vsix` and
+      that `code --install-extension` installs it.
+- [ ] **A dry run and Show plan of a real environment** from VS Code: the questions as picks and input boxes,
+      the cost, the summary page, the Problems panel after an answers file is changed.
+- [ ] **A start of a plan** from the page (a test environment): the typed confirmation, the terminal, exit 5
+      when Azure changed between reading and starting.
+- [ ] **Stop during a run**: the setup and its `az` stop, what was done stays; a second run carries on.
+- [ ] **Non-ASCII answers in lazybicep (TUI)**: a title such as `Čakovec` reaches the map as typed.
 
 ## Left out on purpose (later)
 
