@@ -4,13 +4,14 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.2.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.3.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
 - **One source of truth** — the map lists the apps, databases, queues, vaults and telemetry, and how they connect (managed-identity roles, settings, deploy roles).
 - **`main.bicep` is generated** from the map and the catalog. Never edit it by hand.
-- **Safe runs** — every run does a what-if first and asks before each change; a second run with the same answers changes nothing.
+- **Safe runs** — every run does a what-if first and asks before each change; with complete saved answers, one summary (the destructive part in red) and one typed confirmation instead. A second run with the same answers changes nothing.
+- **Agent-ready** — an agent prepares an environment's answers and checks them offline (`-Answers`, `-Validate`); a person starts it.
 - **No secrets** — every app signs in as its own managed identity, Entra-only SQL, keyless Service Bus and storage, Key Vault for what remains, GitHub → Azure trust over OIDC.
 - **Generated GitHub Actions** — deploy workflows per app and build/CI workflows, all from the map.
 - **Cost estimate** — every mode shows the estimated monthly cost from Azure list prices (EUR by default).
@@ -259,6 +260,37 @@ The diagram shows the steps every project has; the two container-app steps run o
 
 In a Run, `<` goes back to the previous question until the first change is made. Re-running with the same answers changes nothing.
 
+**Prepared by an agent, started by you.** An agent (netmedia:agent-sys) can prepare an environment completely as files; you read one summary and confirm once. The agent never runs Start.
+
+1. **The agent writes the answers.** It runs `-Answers`, which fills in the defaults (names by the naming rules, sizes, branch) and lists what only a person knows: the subscription, the SQL admin, the budget. Secrets stay names in the map; their values go into Key Vault after the Start.
+
+   ```powershell
+   .\infra\azure-setup.ps1 -Answers -Environment test [-From answers.json]
+   ```
+2. **The agent checks them offline.** `-Validate` needs no Azure or GitHub. It checks that the answers are complete, that `main.bicep` and the workflows are current, and that Bicep builds and lints. Exit 0 means a Start will ask nothing; exit 3 comes with the list of what is open.
+
+   ```powershell
+   .\infra\azure-setup.ps1 -Validate -Environment test
+   ```
+3. **You start it.** The same Start, now without questions. It looks first, then shows one summary:
+   - what will be created, changed and deleted, step by step;
+   - the cost and the budget;
+   - in red, what is destructive, each item marked reversible or irreversible.
+
+   Type `start test` to run every step (production also asks you to type `production`). Anything else stops, and nothing changes.
+
+   ```powershell
+   .\infra\azure-setup.ps1 -Start -Environment test      # UI: s
+   ```
+
+Variants:
+
+- `-SummaryOnly` shows the summary and its plan hash without changing anything (`-Json` for a tool).
+- `-Start -Confirm "start test" -PlanHash <hash>` runs only the plan you read: the same summary (same hash), and before the deployment the same what-if. If Azure changed in between, it stops with exit 5 and shows the new summary. Steps that depend on what the start creates (an app's sign-in, its first image, database users) are listed with "once ... exists".
+- `-Interactive` asks every question as before.
+
+With incomplete answers, a Start in a console or the UI asks the questions as before. A script or an agent instead gets exit 3 before any Azure call. The answers file, the summary and the exit codes are in `infra/LAZYBICEP.md`, "Prepared answers".
+
 ### 3. Add another environment based on an existing one
 
 Start a dry run or Start for the new environment (e.g. `test`); the first question offers to copy another environment's answers (e.g. `prod`). It translates them:
@@ -442,6 +474,8 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | I edited `main.bicep` / a `# GENERATED` workflow | Changes will be overwritten; put them in the map and run `.\infra\generate.ps1` |
 | Where do project notes go? | `infra/README.md`. `LAZYBICEP.md` is replaced on kit update |
 | Is a second Start safe? | Yes — idempotent; same answers change nothing |
+| A Start stops with exit 3 | The saved answers are incomplete (`-Validate -Environment <env>` lists them) or Azure or GitHub refused one (a name taken, a branch missing, a subscription you can't see): the Start names it |
+| A Start stops with exit 5 ("the plan changed") | Azure changed since the summary was read: read the new summary, then confirm it (new `-PlanHash`) |
 | Need more detail on a script | `-Help` on any script, `?` in the UI, `infra/LAZYBICEP.md` |
 
 ## Cheat sheet
@@ -455,6 +489,10 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Preview import | `.\infra\import.ps1 -ResourceGroup <rg> -List` | — |
 | Dry run | `.\infra\azure-setup.ps1 -DryRun -Environment <env>` | `d` |
 | Create / update env | `.\infra\azure-setup.ps1 -Start -Environment <env>` | `s` |
+| Prepare answers (no run) | `.\infra\azure-setup.ps1 -Answers -Environment <env> [-From <file>]` | — |
+| Check answers offline | `.\infra\azure-setup.ps1 -Validate [-Environment <env> \| -All]` | — |
+| Only the summary | `.\infra\azure-setup.ps1 -SummaryOnly -Environment <env> [-Json]` | — |
+| Start a read plan | `.\infra\azure-setup.ps1 -Start -Environment <env> -Confirm "start <env>" -PlanHash <hash>` | — |
 | Check drift | `.\infra\azure-setup.ps1 -Check -Environment <env>` | `c` |
 | Remove env | `.\infra\azure-setup.ps1 -Remove -Environment <env>` | `r` |
 | Add resource | `.\infra\azure-setup.ps1 -AddResource [-Kind <kind>]` | `a` |

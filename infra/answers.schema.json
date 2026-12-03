@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/netmedia/lazybicep/infra/answers.schema.json",
+  "title": "LazyBicep: an environment's answers (infra/environments/<env>.json)",
+  "description": "Every answer a start of one environment reads (infra/LAZYBICEP.md, 'Prepared answers'). This schema checks the shape; which answers the project's map needs (its names, sizes, choices, domains, values) is checked by .\\infra\\azure-setup.ps1 -Validate. Names only: never a secret's value.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "imported": { "type": "string", "description": "Written by an import (connect): the names are Azure's, not confirmed yet. Remove it once checked; while it is there the answers are incomplete." },
+    "subscriptionId": { "type": "string", "format": "uuid", "pattern": "^[0-9a-fA-F-]{36}$", "description": "The subscription (az account list --query [].id)." },
+    "tenantId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$", "description": "Optional: the subscription's tenant; a start stops when the subscription is in another one." },
+    "location": { "type": "string", "pattern": "^[a-z0-9]+$", "description": "The region of a new resource group (one of the map's project.regions when it has them). An existing group keeps its own." },
+    "staticLocation": { "type": "string", "pattern": "^[a-z0-9]+$", "description": "The region of the Static Web Apps (only when the map has one): one of the map's regions.staticWebApp." },
+    "prefix": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "The client-project prefix of every name (contoso-shop)." },
+    "subs": {
+      "type": "object",
+      "description": "The sub application name of each deployment target of the map ('' for none).",
+      "additionalProperties": { "type": "string", "pattern": "^([a-z0-9]+(-[a-z0-9]+)*)?$" }
+    },
+    "repo": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$", "description": "The GitHub repository, owner/name." },
+    "branch": { "type": "string", "pattern": "^(-|[A-Za-z0-9._/-]+)$", "description": "The branch that deploys to this environment ('-' = manual runs only; never '-' for prod). The GitHub environment's name is naming.json's (prod: production)." },
+    "budget": { "type": "string", "pattern": "^(-|[1-9][0-9]*)$", "description": "Monthly budget in the subscription's billing currency, a whole amount; '-' for none." },
+    "budgetEmails": { "type": "string", "description": "Who gets the budget's mails, comma-separated (needed with a budget)." },
+    "names": {
+      "type": "object",
+      "description": "The name of every resource of the map by its key (the resource group's too), by the naming rules of naming.json.",
+      "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.-]*$" }
+    },
+    "groups": {
+      "type": "object",
+      "description": "The resource group a shared resource is in; '' = the environment's group. Written by a start.",
+      "additionalProperties": { "type": "string", "pattern": "^([A-Za-z0-9._()-]{0,89}[A-Za-z0-9_()-])?$" }
+    }
+  },
+  "patternProperties": {
+    "Admin$": { "type": "string", "pattern": "^(User|Group)\\|[^|]+\\|[0-9a-fA-F-]{36}$", "description": "A SQL server's Entra admin: User|<sign-in name>|<object id> or Group|<name>|<object id>." },
+    "SignInGroup$": { "type": "string", "pattern": "^(-|[^|]+\\|[0-9a-fA-F-]{36})$", "description": "A container app's sign-in group: <name>|<object id>, or '-' (nobody signs in until someone is assigned)." },
+    "(ClientId|ObjectId)$": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$", "description": "Written by a start (app registrations): leave them out before the first one." },
+    "([Pp]assword|[Ss]ecret|[Tt]oken|[Aa]pi[Kk]ey|[Cc]onnection[Ss]tring)": { "not": {}, "description": "Never a secret in the answers: a vault's secrets put in by hand are named in the map (secrets, by: hand)." }
+  },
+  "additionalProperties": {
+    "type": "string",
+    "description": "The map's other answers by their answer names: a choice or size (one of its options), a custom domain ('-' or a host name), a value per environment."
+  },
+  "required": ["subscriptionId", "prefix", "location", "names", "subs", "repo", "branch", "budget"]
+}

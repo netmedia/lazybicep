@@ -4,7 +4,42 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## 0.2.1 (on `develop`; not tagged yet)
+## 0.3.0 (on `develop`; not tagged yet)
+
+An agent (netmedia:agent-sys) prepares an environment completely as files; a person starts it with one
+confirmation after one summary. Agents never run `-Start` (AI-Assisted Development Rules 4.9).
+
+- **Prepared answers.** Every answer a start reads is in `infra/environments/<env>.json`; its shape is the new
+  kit file `infra/answers.schema.json`. That covers the subscription, tenant (optional), region, prefix, names
+  and groups, sizes and choices, SQL admin, domains, values, sign-in groups, GitHub repository and branch, and
+  the budget and its mails. Secrets stay names in the map, never values. `-Answers -Environment <env>
+  [-From <answers or spec>]` writes them without a run: it fills in the defaults and lists what is still open,
+  with no Azure or GitHub call. A spec's `environments` section is written by `-Init -SpecFile` too.
+- **`-Validate [-Environment <env> | -All] [-Json]`**, offline. It checks that the map, `naming.json` and the
+  answers are complete and consistent, and that `main.bicep` and the workflows are current
+  (`generate.ps1 -Check`). It also runs `bicep build` and `bicep lint` with the Bicep CLI. Exit 3 comes with the
+  list of what is open.
+- **A start without questions.** `-Start` / `-DryRun` with complete answers asks nothing. It looks first
+  (read-only), then shows one summary:
+  - the what-if and every step's actions;
+  - the cost and the budget;
+  - in red, what is destructive (deletes, replaces, downgrades, dropped or overwritten settings), each marked
+    reversible or irreversible.
+
+  Then it asks once, with no default: type `start <env>` (production: also `production`). Before the
+  deployment, the what-if is compared with the summary's.
+- **The start's options.** `-SummaryOnly [-Json]` gives the summary and its plan hash. `-Confirm "start <env>"
+  -PlanHash <hash>` confirms in advance. `-Interactive` asks the questions as before, and `-NoColor` turns
+  colour off.
+- **Incomplete answers.** A person at a console or in lazybicep gets the questions as before. A caller that
+  can't answer stops before any Azure call, with exit 3.
+- **Exit codes**, stable from now on: 0 done, 1 open items, 2 error (was 1), 3 answers incomplete or unusable,
+  4 not confirmed, 5 plan changed.
+- **Tests**: `tests/Invoke-Tests.ps1` (Windows PowerShell and `-Shell pwsh`) builds the Contoso Shop demo in a
+  temporary folder and runs the kit against a fake `az` and `gh` (`tests/fakes/`), which log every call and
+  never reach Azure or GitHub.
+
+## 0.2.1
 
 - **The developer guide in Word is made by the `netmedia-document` plugin**, as every Netmedia document: the
   Netmedia cover, contents, styles and document history. `docs/documents.json` lists the document (source, title,

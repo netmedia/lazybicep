@@ -209,9 +209,11 @@ az login                    # add --tenant <tenant> if the subscription is in an
 
 | Choice | Switch | What it does |
 |---|---|---|
-| Dry run | `-DryRun` | Asks every question, shows what exists and what would be created or changed. Changes and saves nothing |
+| Dry run | `-DryRun` | Asks every question, shows what exists and what would be created or changed. Changes and saves nothing. With complete saved answers: no question, the summary of a start (below "Prepared answers") |
 | Check | `-Check` | For an environment that is set up: its saved answers, no questions; reports what is in place and what is missing (also the apps' identity guards, below "Identity", and the container apps' image, sign-in and Key Vault secrets). Changes nothing |
-| Start | `-Start` | Asks every question, then creates and updates what is missing, each change asked first |
+| Start | `-Start` | Asks every question, then creates and updates what is missing, each change asked first. With complete saved answers: one summary, one confirmation (below "Prepared answers"); `-Interactive` asks as before |
+| Answers | `-Answers -Environment <env> [-From <file>]` | Writes an environment's answers without a run and lists what is still open. No Azure or GitHub call |
+| Validate | `-Validate [-Environment <env> \| -All] [-Json]` | Offline: the map, `naming.json` and the answers complete, `main.bicep` and the workflows current, Bicep build and lint. No Azure or GitHub call |
 | Remove all | `-Remove` (`-RemoveAll`) | Deletes everything the setup created for an environment, shown first and confirmed by typing the resource group's name: the apps' role assignments first (also on a vault shared from elsewhere), the apps before their own identities; the container apps' sign-in app registrations are asked one by one (Entra keeps them restorable for 30 days) |
 | Add a resource | `-AddResource [-Kind <kind> \| -Import [-ResourceGroup <rg>]]` | Adds a resource of the catalog to the map with its connections, generates `main.bicep`; or imports resources from Azure into the map (asked first; see "Importing from Azure") |
 | Remove a resource | `-RemoveResource [-Key <key>]` | Takes a resource out of the map with everything that refers to it, generates `main.bicep`; then offers to **delete it from Azure**: no by default, then per environment its exact name typed (and `delete prod` for production); only what the setup made, never a shared resource; an app's role assignments go first, then the app, its sign-in app registration (asked) and its own identity; a Container Apps environment or registry stays while a container app uses it; a Key Vault's purge is asked |
@@ -241,6 +243,133 @@ container app's sign-in app registration belongs to its environment: its client 
 
 Idempotent: a second run with the same answers changes nothing. `<` goes back to the previous question
 until the first change.
+
+## Prepared answers
+
+An environment can be prepared completely as files - by a person or by an agent (netmedia:agent-sys) - and
+started by a person with **one** confirmation after **one** summary. Agents prepare and check; they never run
+`-Start` (AI-Assisted Development Rules 4.9).
+
+### The answers file
+
+`infra/environments/<env>.json` holds every answer a start reads. Its shape is `infra/answers.schema.json`
+(JSON Schema; `-Answers` writes `"$schema": "../answers.schema.json"`); which answers the project needs comes
+from its map and is checked by `-Validate`.
+
+| Answer | What | Rule |
+|---|---|---|
+| `subscriptionId` | The subscription | GUID; a start stops when the account doesn't have it |
+| `tenantId` | The subscription's tenant (optional) | GUID; a start stops when the subscription is in another one |
+| `prefix` | Client-project prefix of every name | `contoso-shop`: lower case, digits, single hyphens |
+| `location`, `staticLocation` | Region of a new resource group; of the Static Web Apps | one of the map's `project.regions` / `regions.staticWebApp` when it has them |
+| `names.<key>` | Every resource's name, the resource group's too | the naming rules of its Azure type; unique per type |
+| `groups.<key>` | A shared resource's group | `''` = the environment's group |
+| `subs.<target>` | Sub application name per deployment target | `''` or the prefix rule |
+| choice and size answers (the map's `choice.answer`, `size.answer`) | Runtimes, SKUs, choices | one of the map's `options` |
+| admin answers (the map's `admin.answer`) | SQL Entra admin | `User\|<upn>\|<object id>` or `Group\|<name>\|<object id>` |
+| domain answers (the map's `domains[].answer`) | Custom domains | `-` or a host name |
+| value answers (the map's `values[].answer`) | Values per environment | present (may be empty) |
+| `<key>SignInGroup` | Who may sign in to a container app | `-` or `<name>\|<object id>` |
+| `repo`, `branch` | GitHub repository and the branch that deploys | `owner/name`; a branch or `-` (manual runs), never `-` for prod |
+| `budget`, `budgetEmails` | Monthly budget and its mails | whole number or `-`; mails with a budget |
+| `<key>ClientId`, `<key>SignInClientId`, `<key>SignInObjectId` | Written by a start | optional |
+| `imported` | Written by an import | while present the answers are incomplete (names not confirmed) |
+
+The GitHub environment's name is `naming.json`'s (`prod` -> `production`), not an answer. **Secrets are never
+answers**: a secret put in by hand is a name in the map (a vault's `secrets[]` with `by: hand`); the summary
+lists it, and its value goes into Key Vault after the start. `-Answers` refuses keys that look like a secret
+(password, secret, token, API key, connection string).
+
+### -Answers and a spec's environments
+
+```
+.\infra\azure-setup.ps1 -Answers -Environment test [-From answers.json | -From spec.json] [-Json]
+```
+
+Writes `environments/test.json` from the answers already there, then `-From`'s (an answers object, or a spec with
+`"environments": { "test": { ... } }`), then the defaults for the rest (names by the naming rules, the map's sizes
+and choices, the repository from the git remote, `branch` `production` for prod and `-` otherwise). Lists what is
+still open - mostly what only a person knows: the subscription, the SQL admin, the budget. Exit 0 complete, 3
+open. No Azure or GitHub call. Generates `main.bicep` and the workflows again when they aren't current (a new
+deploy branch).
+
+`-Init -SpecFile spec.json` writes the same answers for each entry of the spec's `environments` section after the
+map.
+
+### -Validate
+
+```
+.\infra\azure-setup.ps1 -Validate [-Environment <env> | -All] [-Json]
+```
+
+The agent's "done" check, offline:
+
+- the map and `naming.json`: keys unique, every kind has a blueprint, every naming type is in `naming.json`;
+- each environment's answers, by the table above: missing, invalid, `imported`, names used twice for one Azure
+  type; answers the map doesn't use are warnings;
+- `generate.ps1 -Check`: `main.bicep` and the deploy workflows are what the map makes;
+- `bicep build` and `bicep lint` of `main.bicep` with the Bicep CLI (`az bicep install` puts it in
+  `%USERPROFILE%\.azure\bin`).
+
+Without `-Environment` it checks every environment with answers (`-All`); none at all is open too. `-Validate`
+can't see what only Azure or GitHub knows (a name taken, a branch missing): a start stops on those with exit 3
+before its confirmation. Exit 0 complete, 3 with the list. `-Json`:
+`{ ok, code, map: [...], environments: { <env>: { complete, missing: [...], warnings: [...] } } }`.
+
+### A start without questions
+
+`-Start -Environment <env>` (and `-DryRun`) with **complete** saved answers asks nothing. It looks first
+(read-only: the what-if and every step's checks), then shows one summary:
+
+- **The header**: environment, subscription, resource group (new or existing), region, plan hash.
+- **What will happen**:
+  - the template's creates, changes (property paths; settings by name only) and deletes;
+  - every step's actions: resource group, sign-in, database users, budget, OIDC trust, deploy roles, GitHub
+    environment, first image, domains;
+  - what stays open, the secrets to put in by hand, the cost and the budget.
+- **Destructive**, in red: deletes, replaces, size downgrades, and app settings the deployment drops or
+  overwrites. Each one is marked **reversible** (with how) or **irreversible**. Irreversible means data is lost:
+  a SQL database or server, storage, Service Bus, Log Analytics, Application Insights or a registry deleted.
+- **The question**, with no default: ``You are about to change test: 21 created, 3 changed, 0 deleted or
+  replaced - of these, 0 irreversible. Type `start test` to confirm.`` Production then asks for the
+  environment's name too (`production`).
+
+Anything else stops (exit 4); a start never retries with a smaller plan. Once confirmed, it runs every step
+without a question. Steps that depend on what the start creates are in the summary with "once ... exists": an
+app's sign-in app registration and the deployment that puts it in front of the app, a container app's first
+image, the database users. A step whose question defaults to no is listed as not done (it runs only with
+`-Interactive`). Before the deployment, the what-if is compared with the summary's. If it differs, the start
+stops with exit 5 and shows the new summary.
+
+Incomplete answers depend on the caller:
+
+- A person at a console or in lazybicep gets the questions as before.
+- A caller that can't answer (input redirected, `-Confirm`, `-SummaryOnly`, `-Json`) stops **before any Azure
+  call** with `-Validate`'s list, exit 3.
+- `-Interactive` always asks.
+
+| Switch | What |
+|---|---|
+| `-SummaryOnly [-Json]` | Only the summary and its plan hash; nothing changes. `-Json`: `{ environment, githubEnvironment, planHash, counts: { created, changed, deleted, irreversible }, lines: [ { text, danger } ], question, confirm: [...], start }` |
+| `-Confirm "start <env>" -PlanHash <hash>` | Confirmed in advance (production: `-Confirm "start prod","production"`, or `"start prod,production"` through `powershell -File`): runs only when the sentence matches and the plan has the same hash. Needs `-Environment`, as `-SummaryOnly` and `-Json` do |
+| `-Interactive` | The questions as before 0.3.0 |
+| `-NoColor` | No colour (also when the output is redirected) |
+
+**Exit codes** (stable from 0.3.0):
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | Ran, but items are still open |
+| 2 | Error |
+| 3 | Answers incomplete or unusable (a saved name taken, a subscription the account doesn't have) |
+| 4 | Not confirmed |
+| 5 | The plan changed |
+
+**What an agent may run**: `-Answers`, `-Validate`, `-SummaryOnly`, and `-DryRun` with saved answers. They
+write only the answers and generated files, or nothing at all, and never write to Azure or GitHub. `-Validate`
+and `-Answers` call neither. A person runs `-Start`, or `-Start -Confirm ... -PlanHash ...` after reading the
+summary.
 
 ## lazybicep
 
