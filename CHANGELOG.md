@@ -4,7 +4,21 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## 0.3.1 (on `develop`; not tagged yet)
+## 0.4.0 (in progress on `develop`; with the VS Code extension)
+
+What an editor needs from the kit (plan: [docs/plans/vscode-extension.md](docs/plans/vscode-extension.md),
+milestone A).
+
+- **`infra/infra.map.schema.json`**: the map's JSON schema (a kit file): the project, the resources with their
+  catalog kinds, connections, sizes, settings, deploys. A test keeps its kinds equal to the catalog's.
+- **`infra/UI-PROTOCOL.md`**: the `-Ui` protocol written down: every event, every kind of question and its
+  answer, `<` back, exit codes, the JSON modes.
+- **`hello`**, the first event of every `-Ui` run: `{ "t": "hello", "protocol": 1, "kit": "<version>" }`. A client
+  refuses a protocol it doesn't know; lazybicep ignores it.
+- **`-Validate -Json` `problems`**: each problem once more with its `file`, `path` (`names.api`,
+  `resources[key=api]`) and `severity` (`error`, `warning`). The fields before it are unchanged.
+
+## 0.3.1
 
 The agent's other two inputs: a project's own Bicep template, and a project folder to open.
 

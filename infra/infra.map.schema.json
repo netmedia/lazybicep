@@ -1,0 +1,608 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/netmedia/lazybicep/infra/infra.map.schema.json",
+  "title": "LazyBicep: the map (infra/infra.map.json)",
+  "description": "Every resource of an environment and how it is named, asked, deployed, sized, priced, connected, checked and removed (infra/LAZYBICEP.md, 'The map'). The setup writes it (-Init, -AddResource, -RemoveResource); change it by hand with care, then run .\\infra\\generate.ps1 and .\\infra\\azure-setup.ps1 -Validate. This schema checks the shape; -Validate checks the rest (keys, kinds, naming types, main.bicep).",
+  "type": "object",
+  "required": [
+    "project",
+    "resources",
+    "connections"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "$comment": {
+      "type": "string"
+    },
+    "project": {
+      "type": "object",
+      "description": "The project: its name and how it is deployed.",
+      "required": [
+        "name",
+        "template"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The project's name (shown in lazybicep, the summaries, the tags)."
+        },
+        "description": {
+          "type": "string",
+          "description": "One line about it."
+        },
+        "setup": {
+          "type": "string",
+          "description": "The setup script lazybicep runs (azure-setup.ps1)."
+        },
+        "template": {
+          "type": "string",
+          "description": "The generated template (main.bicep)."
+        },
+        "managedByTag": {
+          "type": "string",
+          "description": "The managed-by tag every resource gets."
+        },
+        "deploymentName": {
+          "type": "string",
+          "description": "The name of the deployments in Azure; {env} is the environment."
+        },
+        "subscriptionMatch": {
+          "type": "string",
+          "description": "Text a subscription's name must contain (empty: any)."
+        },
+        "tags": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The project's own tags (AZ 2), on every resource after the kit's project, environment and managed-by."
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]{1,40}$"
+          },
+          "description": "The only regions the resources may be in (AZ 2; main.bicep gets @allowed). Left out: any region; regions.default must be one of them."
+        }
+      },
+      "additionalProperties": true
+    },
+    "regions": {
+      "type": "object",
+      "description": "The regions: the default, the Static Web App regions, and (project.regions) the only ones allowed.",
+      "properties": {
+        "default": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "staticWebApp": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "providers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The resource providers the subscription must have registered."
+    },
+    "costExtras": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What the cost estimate leaves out (shown under it)."
+    },
+    "resources": {
+      "type": "array",
+      "description": "Each resource, in the order asked and saved.",
+      "items": {
+        "$ref": "#/$defs/resource"
+      }
+    },
+    "connections": {
+      "type": "array",
+      "description": "What uses what: an app on its plan (host), an app's roles on a resource (role), its database user (sql), logs, telemetry, settings, deploy, token, origin...",
+      "items": {
+        "$ref": "#/$defs/connection"
+      }
+    },
+    "values": {
+      "type": "array",
+      "description": "Values asked per environment for the apps' settings: saved with the environment's answers, main.bicep parameters, {answer} in settings.",
+      "items": {
+        "type": "object",
+        "required": [
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "param": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "setting": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "default": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "domains": {
+      "type": "array",
+      "description": "Custom domains of the apps (asked per environment; '-' for none).",
+      "items": {
+        "type": "object"
+      }
+    },
+    "domainNotes": {
+      "type": "object"
+    },
+    "github": {
+      "type": "object",
+      "description": "GitHub: the environment's variables, deployment tokens, deploy roles of GitHub Actions' app registration, workflows.",
+      "properties": {
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tokenSecrets": {
+          "type": "array"
+        },
+        "deployRoles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "role",
+              "resource"
+            ],
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "resource": {
+                "type": "string",
+                "description": "A resource's key."
+              }
+            }
+          }
+        },
+        "push": {
+          "type": "string"
+        },
+        "workflows": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "live": {
+      "type": "array",
+      "description": "Live checks after a start."
+    },
+    "cleanup": {
+      "type": "array"
+    },
+    "steps": {
+      "type": "object",
+      "properties": {
+        "setup": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "removeOrder": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "resource": {
+      "type": "object",
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "description": "Its name in the saved answers (names.<key>, groups.<key>), in main.bicep and in {key.name} values. Unique in the map."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Its catalog kind (infra/catalog/<kind>.json).",
+          "enum": [
+            "appConfiguration",
+            "appIdentity",
+            "appInsights",
+            "appService",
+            "appServicePlan",
+            "blobContainer",
+            "containerApp",
+            "containerAppsEnvironment",
+            "containerRegistry",
+            "entraDeployApp",
+            "eventGridSubscription",
+            "flexPlan",
+            "frontDoor",
+            "functionApp",
+            "keyVault",
+            "logAnalytics",
+            "resourceGroup",
+            "serviceBus",
+            "sqlDatabase",
+            "sqlServer",
+            "staticWebApp",
+            "storage",
+            "storageQueue"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "description": "How it is shown."
+        },
+        "label": {
+          "type": "string",
+          "description": "The question that asks its name."
+        },
+        "role": {
+          "type": "string",
+          "description": "What it is for."
+        },
+        "type": {
+          "type": "string",
+          "description": "The naming type (infra/naming.json types)."
+        },
+        "target": {
+          "type": "string",
+          "description": "The deployment target whose sub application name it carries."
+        },
+        "targetLabel": {
+          "type": "string"
+        },
+        "armType": {
+          "type": "string",
+          "description": "The Azure resource type."
+        },
+        "apiVersion": {
+          "type": "string"
+        },
+        "ask": {
+          "enum": [
+            "group",
+            "own",
+            "shared",
+            "workspace",
+            "child",
+            "name"
+          ],
+          "description": "group, own (in the environment's group), shared (may be an existing one elsewhere), workspace (Log Analytics of the neededBy Application Insights), child (a name only: a database on its server), name (a name only)."
+        },
+        "free": {
+          "type": "string",
+          "description": "The check for a new name: nameAvailable, vaultSoftDelete, registryName."
+        },
+        "check": {
+          "description": "The checks for an existing resource: linuxPlanInRegion, sameRegion, rbacVault."
+        },
+        "identity": {
+          "type": "string",
+          "description": "An app's own user-assigned identity: the key of its appIdentity (<key>Identity)."
+        },
+        "owner": {
+          "type": "string",
+          "description": "An appIdentity's app: the one app that names it as its identity."
+        },
+        "ownerRole": {
+          "type": "string"
+        },
+        "neededBy": {
+          "description": "The keys of the resources that need it (Application Insights for a workspace)."
+        },
+        "linkProperty": {
+          "type": "string"
+        },
+        "param": {
+          "type": "string",
+          "description": "Its main.bicep name parameter."
+        },
+        "groupParam": {
+          "type": "string",
+          "description": "Its main.bicep resource group parameter (a shared resource)."
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "size": {
+          "type": "object",
+          "description": "Its size, asked with it: the answer, its main.bicep parameter, the options and the default.",
+          "required": [
+            "answer"
+          ],
+          "properties": {
+            "answer": {
+              "type": "string"
+            },
+            "param": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "default": {
+              "type": "string"
+            },
+            "readCurrent": {
+              "type": "boolean"
+            }
+          }
+        },
+        "choice": {
+          "type": "object",
+          "description": "A choice asked with it (answer, options, default)."
+        },
+        "variants": {
+          "type": "object",
+          "description": "Fields that depend on the choice."
+        },
+        "when": {
+          "description": "Only for some answers (a choice's value)."
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "admin": {
+          "type": "object",
+          "description": "An admin asked with it (a SQL server's Entra admin)."
+        },
+        "tag": {
+          "type": "string",
+          "description": "A short label shown with it in lazybicep and in the questions."
+        },
+        "cost": {
+          "type": "object",
+          "description": "Its row in the cost estimate (kind: appServicePlan, staticWebApp, pennies, logs, table)."
+        },
+        "appSettings": {
+          "type": "array",
+          "description": "An app's settings: main.bicep sets them, the setup checks them. {braces} are values of other resources ({storage.tableEndpoint}, {sqlServer.host}, {secret.<name>}, {tenantId}...).",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "description": "Key Vault secrets the setup keeps (by: setup) or that are put in by hand (by: hand)."
+        },
+        "handSecrets": {
+          "type": "array"
+        },
+        "runtime": {
+          "type": "string",
+          "description": "An App Service's or Function App's runtime (DOTNETCORE|10.0...)."
+        },
+        "healthCheckPath": {
+          "type": "string",
+          "description": "An App Service's health check; a container app's probes ('-' for none)."
+        },
+        "environment": {
+          "type": "string",
+          "description": "A container app's Container Apps environment (its key)."
+        },
+        "registry": {
+          "type": "string",
+          "description": "A container app's container registry (its key)."
+        },
+        "port": {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "cpu": {
+          "type": [
+            "number",
+            "string"
+          ],
+          "description": "vCPU: 0.25 to 4 in steps of 0.25."
+        },
+        "memory": {
+          "type": "string",
+          "description": "2 GiB per vCPU: 0.5 with 1Gi."
+        },
+        "minReplicas": {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "maxReplicas": {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        "revisionMode": {
+          "enum": [
+            "single",
+            "multiple"
+          ]
+        },
+        "ingress": {
+          "enum": [
+            "external",
+            "internal"
+          ]
+        },
+        "sticky": {
+          "type": "string"
+        },
+        "probe": {},
+        "signIn": {
+          "description": "A container app's sign-in: \"entra\", or { provider, unauthenticated, excludedPaths, identifierUri, appRoles }."
+        },
+        "queues": {},
+        "stateStorage": {},
+        "deploy": {
+          "type": "object",
+          "description": "An app's deploy: which folder is built how, triggered by what, published where (infra/LAZYBICEP.md, 'Deploy workflows').",
+          "properties": {
+            "workflow": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "about": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array"
+            },
+            "everyBranch": {
+              "type": "boolean"
+            },
+            "dotnet": {},
+            "project": {},
+            "publishArgs": {},
+            "test": {},
+            "node": {},
+            "build": {},
+            "app": {},
+            "api": {},
+            "tokenFallback": {},
+            "dockerfile": {
+              "type": "string"
+            },
+            "context": {
+              "type": "string"
+            },
+            "beforeBuild": {
+              "type": "array"
+            },
+            "afterDeploy": {
+              "type": "array"
+            },
+            "migrate": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "string"
+                },
+                "database": {
+                  "type": "string"
+                },
+                "connection": {
+                  "type": "string"
+                }
+              }
+            },
+            "env": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "connection": {
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "kind"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "The key of the resource that uses."
+        },
+        "to": {
+          "type": "string",
+          "description": "The key of the resource used."
+        },
+        "kind": {
+          "type": "string",
+          "description": "host, role, sql, logs, telemetry, settings, deploy, token, origin, storage, source, deliver..."
+        },
+        "roles": {
+          "type": [
+            "array",
+            "string"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Roles (infra/catalog/roles.json) of from's identity on to."
+        },
+        "dbRoles": {},
+        "dbGrants": {},
+        "what": {
+          "type": "string"
+        },
+        "via": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
