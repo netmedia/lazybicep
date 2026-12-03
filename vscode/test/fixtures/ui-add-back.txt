@@ -1,0 +1,46 @@
+@@ui {"t":"hello","protocol":1,"kit":"0.4.0"}
+@@ui {"t":"line","text":"Add a resource: asks what it is and what it connects to, then writes the map and generates main.bicep. Nothing in Azure changes yet.","color":"Cyan"}
+@@ui {"t":"head","text":"Resource"}
+@@ui {"t":"note","text":"kind: storageQueue"}
+@@ui {"t":"head","text":"Storage queue"}
+@@ui {"t":"note","text":"A queue of a storage account of the map (simple, cheap messaging). The apps that use it get a queue role on it and its address; no keys."}
+@@ui {"t":"ask","prompt":"Title of the new Storage queue [Storage queue]:","kind":"text","question":"Title of the new Storage queue","default":"Storage queue","options":[],"canBack":false}
+@@ui {"t":"ask","prompt":"Key in the map (letters and digits, starting with a small letter) [queue]:","kind":"text","question":"Key in the map (letters and digits, starting with a small letter)","default":"queue","options":[],"canBack":true}
+@@ui {"t":"note","text":"Which storage account is it in? There is none in the map yet: a new one comes first."}
+@@ui {"t":"head","text":"Storage account"}
+@@ui {"t":"note","text":"A StorageV2 account (blobs, queues, tables) without keys: the apps that use it sign in with their managed identities and get the roles you pick."}
+@@ui {"t":"ask","prompt":"Title of the new Storage account [Storage account]:","kind":"text","question":"Title of the new Storage account","default":"Storage account","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Key in the map (letters and digits, starting with a small letter) [storage]:","kind":"text","question":"Key in the map (letters and digits, starting with a small letter)","default":"storage","options":[],"canBack":true}
+@@ui {"t":"note","text":"resource: storage (storage) - Storage account"}
+@@ui {"t":"ask","prompt":"Which apps use Storage account? (api, adminApi; comma-separated, \u0027-\u0027 for none) [api]:","kind":"multi","question":"Which apps use Storage account?","default":"api","options":["api","adminApi"],"labels":["api","adminApi"],"canBack":true}
+@@ui {"t":"ask","prompt":"What may api do on Storage account? (Storage Blob Data Contributor, Storage Queue Data Contributor, Storage Table Data Contributor; comma-separated, \u0027-\u0027 for none) [Storage Blob Data Contributor]:","kind":"multi","question":"What may api do on Storage account?","default":"Storage Blob Data Contributor","options":["Storage Blob Data Contributor","Storage Queue Data Contributor","Storage Table Data Contributor"],"labels":["Storage Blob Data Contributor","Storage Queue Data Contributor","Storage Table Data Contributor"],"canBack":true}
+@@ui {"t":"note","text":"connection: api -\u003e storage (role: Storage Queue Data Contributor)"}
+@@ui {"t":"note","text":"api: setting Storage__Storage__BlobServiceUri = {storage.blobEndpoint}"}
+@@ui {"t":"note","text":"resource provider: Microsoft.Storage"}
+@@ui {"t":"head","text":"Storage queue: Storage queue"}
+@@ui {"t":"note","text":"resource: queue (storageQueue) - Storage queue"}
+@@ui {"t":"note","text":"connection: queue -\u003e storage (host)"}
+@@ui {"t":"ask","prompt":"Which apps use Storage queue? (api, adminApi; comma-separated, \u0027-\u0027 for none) [api]:","kind":"multi","question":"Which apps use Storage queue?","default":"api","options":["api","adminApi"],"labels":["api","adminApi"],"canBack":true}
+@@ui {"t":"back"}
+@@ui {"t":"ask","prompt":"What may api do on Storage account? (Storage Blob Data Contributor, Storage Queue Data Contributor, Storage Table Data Contributor; comma-separated, \u0027-\u0027 for none) [Storage Blob Data Contributor]:","kind":"multi","question":"What may api do on Storage account?","default":"Storage Blob Data Contributor","options":["Storage Blob Data Contributor","Storage Queue Data Contributor","Storage Table Data Contributor"],"labels":["Storage Blob Data Contributor","Storage Queue Data Contributor","Storage Table Data Contributor"],"canBack":true,"previous":"Storage Queue Data Contributor"}
+@@ui {"t":"note","text":"connection: api -\u003e storage (role: Storage Queue Data Contributor)"}
+@@ui {"t":"note","text":"api: setting Storage__Storage__BlobServiceUri = {storage.blobEndpoint}"}
+@@ui {"t":"note","text":"resource provider: Microsoft.Storage"}
+@@ui {"t":"head","text":"Storage queue: Storage queue"}
+@@ui {"t":"note","text":"resource: queue (storageQueue) - Storage queue"}
+@@ui {"t":"note","text":"connection: queue -\u003e storage (host)"}
+@@ui {"t":"ask","prompt":"Which apps use Storage queue? (api, adminApi; comma-separated, \u0027-\u0027 for none) [api]:","kind":"multi","question":"Which apps use Storage queue?","default":"api","options":["api","adminApi"],"labels":["api","adminApi"],"canBack":true}
+@@ui {"t":"ask","prompt":"What may api do on Storage queue? (Storage Queue Data Contributor, Storage Queue Data Message Sender, Storage Queue Data Message Processor; comma-separated, \u0027-\u0027 for none) [Storage Queue Data Contributor]:","kind":"multi","question":"What may api do on Storage queue?","default":"Storage Queue Data Contributor","options":["Storage Queue Data Contributor","Storage Queue Data Message Sender","Storage Queue Data Message Processor"],"labels":["Storage Queue Data Contributor","Storage Queue Data Message Sender","Storage Queue Data Message Processor"],"canBack":true}
+@@ui {"t":"note","text":"connection: api -\u003e queue (role: Storage Queue Data Contributor)"}
+@@ui {"t":"note","text":"api: setting Queues__Queue__Name = {queue.name}"}
+@@ui {"t":"note","text":"api: setting Queues__Queue__ServiceUri = {storage.queueEndpoint}"}
+@@ui {"t":"head","text":"Changes"}
+@@ui {"t":"ask","prompt":"Write infra/infra.map.json and generate main.bicep? [Y/n]","kind":"confirm","question":"Write infra/infra.map.json and generate main.bicep?","default":"y","options":[],"canBack":true}
+@@ui {"t":"ok","text":"infra/infra.map.json written"}
+@@ui {"t":"head","text":"Generate"}
+@@ui {"t":"ok","text":"infra/main.bicep generated"}
+@@ui {"t":"ok","text":"infra/main.bicep compiles"}
+@@ui {"t":"head","text":"Next steps"}
+@@ui {"t":"note","text":"A dry run asks the names of what is new and shows what would be created: .\\infra\\azure-setup.ps1 -DryRun"}
+@@ui {"t":"note","text":"then a start creates it (environment by environment); commit infra/ (the map, naming.json, main.bicep)."}
+@@ui {"t":"summary","env":"","ghEnv":"","open":[],"code":0,"added":"queue"}

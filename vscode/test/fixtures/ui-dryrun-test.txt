@@ -1,0 +1,151 @@
+@@ui {"t":"hello","protocol":1,"kit":"0.4.0"}
+@@ui {"t":"line","text":"Dry run: every question is asked, nothing is changed or saved.","color":"Cyan"}
+@@ui {"t":"line","text":"Enter accepts the value in brackets; \u0027\u003c\u0027 goes back to the previous question.","color":"Cyan"}
+@@ui {"t":"head","text":"Environment"}
+@@ui {"t":"note","text":"prod  production"}
+@@ui {"t":"note","text":"test  test"}
+@@ui {"t":"note","text":"stag  staging"}
+@@ui {"t":"note","text":"dev   development"}
+@@ui {"t":"note","text":"accp  acceptance"}
+@@ui {"t":"note","text":"environment: test"}
+@@ui {"t":"note","text":"the saved answers of test are complete: no questions"}
+@@ui {"t":"env","env":"test","ghEnv":"test","saved":true}
+@@ui {"t":"note","text":"defaults from infra/environments/test.json"}
+@@ui {"t":"head","text":"Azure CLI"}
+@@ui {"t":"note","text":"signed in as dev@contoso.com"}
+@@ui {"t":"note","text":"1. Contoso Demo (11111111-2222-3333-4444-555555555555)  \u003c- CLI default"}
+@@ui {"t":"auto","question":"Subscription (number)","value":"1"}
+@@ui {"t":"ok","text":"subscription Contoso Demo"}
+@@ui {"t":"head","text":"Prefix (infra/README.md, \"Naming\")"}
+@@ui {"t":"auto","question":"Client-project prefix (one part when client and project are the same)","value":"contoso-shop"}
+@@ui {"t":"head","text":"Region"}
+@@ui {"t":"auto","question":"Resource group","value":"contoso-shop-resgr-test"}
+@@ui {"t":"auto","question":"Region","value":"westeurope"}
+@@ui {"t":"note","text":"resource group contoso-shop-resgr-test: new (westeurope)"}
+@@ui {"t":"res","key":"resourceGroup","name":"contoso-shop-resgr-test","state":"new","group":""}
+@@ui {"t":"head","text":"Names (Enter = the value in brackets)"}
+@@ui {"t":"auto","question":"App Service plan","value":"contoso-shop-appplan-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"plan","name":"contoso-shop-appplan-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Size of App Service plan","value":"B1"}
+@@ui {"t":"auto","question":"Sub application name of Shop API (\u0027-\u0027 for none)","value":"-"}
+@@ui {"t":"auto","question":"Shop API identity (user-assigned managed identity)","value":"contoso-shop-apiapp-ident-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"apiIdentity","name":"contoso-shop-apiapp-ident-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Shop API (\u003cname\u003e.azurewebsites.net)","value":"contoso-shop-apiapp-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"api","name":"contoso-shop-apiapp-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Sub application name of Admin API (\u0027-\u0027 for none)","value":"adminapi"}
+@@ui {"t":"auto","question":"Admin API identity (user-assigned managed identity)","value":"contoso-shop-adminapi-apiapp-ident-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"adminApiIdentity","name":"contoso-shop-adminapi-apiapp-ident-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Admin API (\u003cname\u003e.azurewebsites.net)","value":"contoso-shop-adminapi-apiapp-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"adminApi","name":"contoso-shop-adminapi-apiapp-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Sub application name of Web app (\u0027-\u0027 for none)","value":"-"}
+@@ui {"t":"auto","question":"Web app (a Static Web App)","value":"contoso-shop-statapp-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"web","name":"contoso-shop-statapp-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Static Web App plan of Web app","value":"Free"}
+@@ui {"t":"auto","question":"Log Analytics workspace (of Application Insights or a Container Apps environment)","value":"contoso-shop-logs-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"workspace","name":"contoso-shop-logs-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Application Insights","value":"contoso-shop-test-insights"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"insights","name":"contoso-shop-test-insights","state":"new","group":""}
+@@ui {"t":"auto","question":"SQL server (globally unique: \u003cname\u003e.database.windows.net)","value":"contoso-shop-sqlserv-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"sqlServer","name":"contoso-shop-sqlserv-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Entra admin of SQL server (a user\u0027s sign-in name or a group\u0027s name; Enter = you)","value":"dev@contoso.com"}
+@@ui {"t":"auto","question":"Shop database (on SQL server)","value":"contoso-shop-sqldb-test"}
+@@ui {"t":"note","text":"new, created by the template"}
+@@ui {"t":"res","key":"shopDb","name":"contoso-shop-sqldb-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Size of Shop database","value":"Basic"}
+@@ui {"t":"auto","question":"Service Bus (globally unique: \u003cname\u003e.servicebus.windows.net)","value":"contoso-shop-sbus-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"bus","name":"contoso-shop-sbus-test","state":"new","group":""}
+@@ui {"t":"auto","question":"Tier of Service Bus","value":"Basic"}
+@@ui {"t":"auto","question":"Key Vault (globally unique)","value":"contoso-shop-kv-test"}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-test"}
+@@ui {"t":"res","key":"vault","name":"contoso-shop-kv-test","state":"new","group":""}
+@@ui {"t":"auto","question":"App registration GitHub Actions deploys with","value":"contoso-shop-deploy-test"}
+@@ui {"t":"head","text":"GitHub"}
+@@ui {"t":"auto","question":"Repository (owner/name)","value":"contoso/shop"}
+@@ui {"t":"auto","question":"Branch that deploys to test (\u0027-\u0027 = manual runs only)","value":"test"}
+@@ui {"t":"note","text":"GitHub environment test, deployed from test"}
+@@ui {"t":"head","text":"Estimated monthly cost (EUR; list prices from prices.azure.com, westeurope)"}
+@@ui {"t":"cost","currency":"EUR","source":"list prices from prices.azure.com, westeurope","rows":[{"what":"App Service plan contoso-shop-appplan-test (B1, Linux, always on)","amount":"11,97"},{"what":"Static Web App contoso-shop-statapp-test (Free)","amount":"0,00"},{"what":"Key Vault contoso-shop-kv-test","amount":"\u003c 0,10"},{"what":"Application Insights + Log Analytics","amount":"0,00 up to 5 GB of logs a month, then 2,73 per GB"},{"what":"SQL server contoso-shop-sqlserv-test (free; its databases cost)","amount":"0,00"},{"what":"SQL database contoso-shop-sqldb-test (Basic)","amount":"4,21"},{"what":"Service Bus contoso-shop-sbus-test (Basic)","amount":"\u003c 0.10 (per million operations)"},{"what":"Custom domains, certificates, managed identities, app registration","amount":"0,00"}],"total":"16,18","totalText":"16,18 EUR a month (+ logs beyond the free amount; without VAT and discounts)"}
+@@ui {"t":"auto","question":"Monthly budget of test, in the subscription\u0027s billing currency (mails at 80 % and 100 % of it and when the forecast passes it; nothing is stopped; \u0027-\u0027 for none)","value":"100"}
+@@ui {"t":"auto","question":"Who gets the budget\u0027s mails (comma-separated)","value":"dev@contoso.com"}
+@@ui {"t":"head","text":"1. Azure resources"}
+@@ui {"t":"missing","text":"resource group contoso-shop-resgr-test"}
+@@ui {"t":"head","text":"Database access"}
+@@ui {"t":"missing","text":"database user contoso-shop-apiapp-ident-test in contoso-shop-sqldb-test: the app\u0027s identity comes first"}
+@@ui {"t":"missing","text":"database user contoso-shop-adminapi-apiapp-ident-test in contoso-shop-sqldb-test: the app\u0027s identity comes first"}
+@@ui {"t":"head","text":"Budget"}
+@@ui {"t":"missing","text":"monthly budget of contoso-shop-resgr-test: 100, mails to dev@contoso.com at 80 % and 100 % and when the forecast passes it"}
+@@ui {"t":"head","text":"2. GitHub -\u003e Azure trust (OIDC)"}
+@@ui {"t":"missing","text":"app registration contoso-shop-deploy-test"}
+@@ui {"t":"res","key":"deployApp","name":"contoso-shop-deploy-test","state":"new","group":""}
+@@ui {"t":"head","text":"3. GitHub environment test"}
+@@ui {"t":"note","text":"The GitHub CLI is not installed or not signed in (winget install GitHub.cli, gh auth login, then run"}
+@@ui {"t":"note","text":"this again to set and check them), so by hand: an environment named test"}
+@@ui {"t":"note","text":"(https://github.com/contoso/shop/settings/environments) with these variables:"}
+@@ui {"t":"note","text":"  AZURE_CLIENT_ID        (after step 2)"}
+@@ui {"t":"note","text":"  AZURE_TENANT_ID        aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+@@ui {"t":"note","text":"  AZURE_SUBSCRIPTION_ID  11111111-2222-3333-4444-555555555555"}
+@@ui {"t":"note","text":"  AZURE_API_NAME         contoso-shop-apiapp-test"}
+@@ui {"t":"note","text":"  AZURE_ADMIN_API_NAME   contoso-shop-adminapi-apiapp-test"}
+@@ui {"t":"note","text":"deployment branches: selected branches, only test"}
+@@ui {"t":"note","text":"and the secret AZURE_STATIC_WEB_APPS_API_TOKEN_WEB (after step 1)"}
+@@ui {"t":"missing","text":"GitHub environment test not checked (no GitHub CLI)"}
+@@ui {"t":"head","text":"4. Custom domains"}
+@@ui {"t":"head","text":"5. Live"}
+@@ui {"t":"head","text":"Next steps (by hand)"}
+@@ui {"t":"steps","items":[{"title":"Create the resources","where":"this PowerShell window (repository root)","what":["Run this again and choose 3. Start: .\\infra\\azure-setup.ps1 -Start -Environment test; the steps below follow."]},{"title":"Commit the saved answers","where":"git, in the repository","what":["git add infra/environments/test.json","git commit -m \"Azure environment test\"","then push it to the branch that deploys (test): the workflows read it to find the environment."]},{"title":"Set up the GitHub environment test","where":"https://github.com/contoso/shop/settings/environments (New environment: test)","what":["Deployment branches and tags: Selected branches -\u003e Add rule: test","Environment variables -\u003e Add variable, for each:","  AZURE_CLIENT_ID        (after step 2 of this script: run it again)","  AZURE_TENANT_ID        aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","  AZURE_SUBSCRIPTION_ID  11111111-2222-3333-4444-555555555555","  AZURE_API_NAME         contoso-shop-apiapp-test","  AZURE_ADMIN_API_NAME   contoso-shop-adminapi-apiapp-test","Environment secrets -\u003e Add secret: AZURE_STATIC_WEB_APPS_API_TOKEN_WEB, the value of","  az staticwebapp secrets list -g contoso-shop-resgr-test -n contoso-shop-statapp-test --query properties.apiKey -o tsv"]}]}
+@@ui {"t":"line","text":"Plan for test (test)","color":"Cyan"}
+@@ui {"t":"line","text":"  Plan:           8cea935610d7 (-PlanHash)","color":""}
+@@ui {"t":"line","text":"  Subscription:   Contoso Demo (11111111-2222-3333-4444-555555555555)","color":""}
+@@ui {"t":"line","text":"  Resource group: contoso-shop-resgr-test (new), region westeurope","color":""}
+@@ui {"t":"line","text":"","color":""}
+@@ui {"t":"line","text":"What will happen","color":"Cyan"}
+@@ui {"t":"line","text":"  Azure resources (infra/main.bicep)","color":""}
+@@ui {"t":"line","text":"    create   App Service plan: contoso-shop-appplan-test","color":""}
+@@ui {"t":"line","text":"    create   Shop API identity: contoso-shop-apiapp-ident-test","color":""}
+@@ui {"t":"line","text":"    create   Shop API: contoso-shop-apiapp-test","color":""}
+@@ui {"t":"line","text":"    create   Admin API identity: contoso-shop-adminapi-apiapp-ident-test","color":""}
+@@ui {"t":"line","text":"    create   Admin API: contoso-shop-adminapi-apiapp-test","color":""}
+@@ui {"t":"line","text":"    create   Web app: contoso-shop-statapp-test","color":""}
+@@ui {"t":"line","text":"    create   Log Analytics workspace: contoso-shop-logs-test","color":""}
+@@ui {"t":"line","text":"    create   Application Insights: contoso-shop-test-insights","color":""}
+@@ui {"t":"line","text":"    create   SQL server: contoso-shop-sqlserv-test","color":""}
+@@ui {"t":"line","text":"    create   Shop database: contoso-shop-sqldb-test","color":""}
+@@ui {"t":"line","text":"    create   Service Bus: contoso-shop-sbus-test","color":""}
+@@ui {"t":"line","text":"    create   Key Vault: contoso-shop-kv-test","color":""}
+@@ui {"t":"line","text":"    create   role Azure Service Bus Data Sender for contoso-shop-apiapp-ident-test on contoso-shop-sbus-test","color":""}
+@@ui {"t":"line","text":"    create   role Azure Service Bus Data Receiver for contoso-shop-adminapi-apiapp-ident-test on contoso-shop-sbus-test","color":""}
+@@ui {"t":"line","text":"    create   role Key Vault Secrets User for contoso-shop-apiapp-ident-test on contoso-shop-kv-test","color":""}
+@@ui {"t":"line","text":"    create   role Key Vault Secrets User for contoso-shop-adminapi-apiapp-ident-test on contoso-shop-kv-test","color":""}
+@@ui {"t":"line","text":"  1. Azure resources","color":""}
+@@ui {"t":"line","text":"    Create the resource group contoso-shop-resgr-test in westeurope","color":""}
+@@ui {"t":"line","text":"  Database access","color":""}
+@@ui {"t":"line","text":"    Create the database user contoso-shop-apiapp-ident-test in contoso-shop-sqldb-test (db_datareader, db_datawriter, EXECUTE ON SCHEMA::dbo), once the app\u0027s identity exists","color":""}
+@@ui {"t":"line","text":"    Create the database user contoso-shop-adminapi-apiapp-ident-test in contoso-shop-sqldb-test (db_datareader, db_datawriter, EXECUTE ON SCHEMA::dbo), once the app\u0027s identity exists","color":""}
+@@ui {"t":"line","text":"  Budget","color":""}
+@@ui {"t":"line","text":"    Set the monthly budget of contoso-shop-resgr-test: 100, mails to dev@contoso.com at 80 % and 100 % and when the forecast passes it","color":""}
+@@ui {"t":"line","text":"  2. GitHub -\u003e Azure trust (OIDC)","color":""}
+@@ui {"t":"line","text":"    Create the app registration contoso-shop-deploy-test (GitHub Actions signs in as it; you its only owner)","color":""}
+@@ui {"t":"line","text":"    Create the service principal of contoso-shop-deploy-test and trust GitHub Actions of contoso/shop, environment test (repo:contoso/shop:environment:test)","color":""}
+@@ui {"t":"line","text":"    Let contoso-shop-deploy-test deploy to contoso-shop-apiapp-test (Website Contributor), once both exist","color":""}
+@@ui {"t":"line","text":"    Let contoso-shop-deploy-test deploy to contoso-shop-adminapi-apiapp-test (Website Contributor), once both exist","color":""}
+@@ui {"t":"line","text":"  Open (done by a later step, by hand, or once the resources exist)","color":""}
+@@ui {"t":"line","text":"    GitHub environment test not checked (no GitHub CLI)","color":""}
+@@ui {"t":"line","text":"  Estimated monthly cost: 16,18 EUR (list prices, without VAT)","color":""}
+@@ui {"t":"line","text":"  Budget: 100 a month, mails to dev@contoso.com","color":""}
+@@ui {"t":"line","text":"","color":""}
+@@ui {"t":"line","text":"Destructive (deleted, replaced, downgraded, removed or overwritten)","color":"Cyan"}
+@@ui {"t":"line","text":"  nothing: no delete, replace, downgrade, removal or overwritten setting","color":""}
+@@ui {"t":"line","text":"","color":""}
+@@ui {"t":"line","text":"You are about to change test: 21 created, 3 changed, 0 deleted or replaced - of these, 0 irreversible. Type `start test` to confirm.","color":"Yellow"}
+@@ui {"t":"plan","env":"test","planHash":"8cea935610d7","counts":{"created":21,"changed":3,"deleted":0,"irreversible":0},"question":"You are about to change test: 21 created, 3 changed, 0 deleted or replaced - of these, 0 irreversible. Type `start test` to confirm."}
+@@ui {"t":"summary","env":"test","ghEnv":"test","open":["resource group contoso-shop-resgr-test","database user contoso-shop-apiapp-ident-test in contoso-shop-sqldb-test: the app\u0027s identity comes first","database user contoso-shop-adminapi-apiapp-ident-test in contoso-shop-sqldb-test: the app\u0027s identity comes first","monthly budget of contoso-shop-resgr-test: 100, mails to dev@contoso.com at 80 % and 100 % and when the forecast passes it","app registration contoso-shop-deploy-test","GitHub environment test not checked (no GitHub CLI)"],"code":1}

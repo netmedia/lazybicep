@@ -19,6 +19,8 @@ milestone A).
   `resources[key=api]`) and `severity` (`error`, `warning`). The fields before it are unchanged.
 - **The map names its schema**: `"$schema": "./infra.map.schema.json"` first in `infra.map.json`, written with the
   map (`-Init`, `-AddResource`, `-RemoveResource`), so an editor checks it with the project's own kinds.
+- **`-Ui` answers in UTF-8**: the setup reads its standard input as UTF-8 under `-Ui` (it was the console's code
+  page: `Čakovec` arrived garbled), and lazybicep writes its answers so. A test sends a title with carons.
 
 The extension, `vscode/` (milestone B, the editor; [vscode/README.md](vscode/README.md)):
 
@@ -39,6 +41,22 @@ Milestone C, the plan and the start:
   Exit codes as messages: 3 open answers (the Problems panel), 4 not confirmed, 5 the plan changed (the page
   reads the new one).
 - Not in an untrusted workspace (the kit's scripts run).
+
+Milestone D, the interactive runs (what lazybicep does, over the `-Ui` protocol):
+
+- **Dry run, Check, Start (each change asked: `-Interactive`, every question and change asked even with complete
+  answers; the one-confirmation start is Show plan's), Remove all** of an environment; **Add resource** (also from a
+  catalog kind), **Remove resource** (from a resource), **New project** (ask, from a Bicep template, from a spec;
+  the view offers it when there is no map).
+- The questions as VS Code inputs: `select` and `confirm` as picks (a destructive change: No first), `multi` as a
+  multi-pick, `text` as an input box (typed confirmations too); the back button sends `<`, the earlier answer is
+  offered again. The log in the "LazyBicep runs" output, the steps as the progress, DNS records in a page, the
+  end as a message by its exit code (no summary from the setup: an error). Stop (the status bar or the view's
+  title while a run goes) asks first and stops the setup with what it started (`az`, `gh`).
+- One run at a time: a plan's start, the interactive runs, Generate and Prepare answers share one lock; a plan
+  page opened during a run waits for it, then reads its plan.
+- Tests: the protocol client against recorded `-Ui` runs (a dry run, questions, a step back); in VS Code a dry
+  run and an Add resource answered with its defaults.
 
 ## 0.3.1
 

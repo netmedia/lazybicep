@@ -52,6 +52,7 @@ export class ProjectTree implements vscode.TreeDataProvider<Node> {
 
   getChildren(node?: Node): Node[] {
     if (!node) {
+      if (!fs.existsSync(path.join(this.root, 'infra', 'infra.map.json'))) return [];
       return [
         { type: 'group', id: 'environments' },
         { type: 'group', id: 'resources' },
@@ -90,6 +91,7 @@ export class ProjectTree implements vscode.TreeDataProvider<Node> {
         item.description = node.kind;
         item.iconPath = new vscode.ThemeIcon('symbol-class');
         item.command = { command: 'lazybicep.openResource', title: 'Open in the map', arguments: [node.key] };
+        item.contextValue = 'resource';
         return item;
       }
       case 'link': {
@@ -104,6 +106,7 @@ export class ProjectTree implements vscode.TreeDataProvider<Node> {
         item.description = node.kind.title;
         item.tooltip = node.kind.about;
         item.iconPath = new vscode.ThemeIcon('package');
+        if (node.kind.addable) item.contextValue = 'kind';
         return item;
       }
     }

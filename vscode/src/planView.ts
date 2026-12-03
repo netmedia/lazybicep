@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { kitArgs, runKit } from './kit';
+import { RunLock } from './lock';
 import { PageState, Plan, confirmAll, decideStart, parseSummaryOutput, renderMessageHtml, renderPlanHtml, startArgs, startExit } from './plan';
 
 interface Entry {
@@ -19,14 +20,21 @@ interface Entry {
 
 export class PlanPanels {
   private readonly panels = new Map<string, Entry>();
-  private starting: string | undefined;
 
   constructor(
     private readonly root: string,
     private readonly shell: () => string,
     private readonly output: vscode.OutputChannel,
+    private readonly lock: RunLock,
     private readonly afterStart: (code: number, next: 'problems' | 'plan' | undefined) => void,
-  ) {}
+  ) {
+    // A run taken or ended: the buttons follow; a page that waited for the run reads its plan now.
+    lock.onChange(() => {
+      this.renderAll();
+      if (this.lock.holder) return;
+      for (const [env, entry] of this.panels) if (entry.readAgain && !entry.busy && !entry.confirming) void this.read(env, entry);
+    });
+  }
 
   // The page of an environment, its plan read again (Azure, read-only: nothing changes).
   async show(env: string): Promise<Plan | undefined> {
@@ -59,8 +67,11 @@ export class PlanPanels {
     // Not while its start is confirmed (the page keeps the plan being confirmed). Not while it starts, nor twice
     // at once: once more afterwards.
     if (entry.confirming) return entry.plan;
-    if (entry.busy || this.starting === env) {
+    if (entry.busy || this.lock.holder?.env === env) {
       entry.readAgain = true;
+      if (!entry.plan && !entry.busy) {
+        entry.panel.webview.html = renderMessageHtml(`Waiting for ${this.lock.holder?.label ?? 'the run'} to end...`, [`Then the plan of ${env} is read.`], entry.panel.webview.cspSource);
+      }
       return entry.plan;
     }
     entry.busy = true;
@@ -104,7 +115,7 @@ export class PlanPanels {
   private render(entry: Entry): void {
     if (!entry.plan) return;
     const nonce = randomBytes(16).toString('base64');
-    entry.panel.webview.html = renderPlanHtml(entry.plan, nonce, entry.panel.webview.cspSource, entry.busy || entry.confirming || !!this.starting);
+    entry.panel.webview.html = renderPlanHtml(entry.plan, nonce, entry.panel.webview.cspSource, entry.busy || entry.confirming || !!this.lock.holder);
   }
 
   private renderAll(): void {
@@ -114,8 +125,8 @@ export class PlanPanels {
   // The start of the plan on the page: each confirmation typed exactly, the page checked again, then -Start -Confirm
   // -PlanHash in a terminal.
   private async start(env: string, entry: Entry, planHash: string): Promise<void> {
-    const first = decideStart(this.page(env, entry), planHash, this.starting);
-    if (first === 'other-start') void vscode.window.showWarningMessage(`LazyBicep: ${this.starting} is starting; one start at a time.`);
+    const first = decideStart(this.page(env, entry), planHash, this.lock.holder?.label);
+    if (first === 'other-start') void vscode.window.showWarningMessage(`LazyBicep: ${this.lock.holder?.label} is running; one run at a time.`);
     if (first !== 'go' || !entry.plan) return;
     const plan = entry.plan;
     entry.confirming = true;
@@ -142,23 +153,22 @@ export class PlanPanels {
       return;
     }
     // Checked again: while the person typed, the page may have closed or another start begun.
-    const again = decideStart(this.page(env, entry), planHash, this.starting, true);
-    if (again !== 'go') {
+    const again = decideStart(this.page(env, entry), planHash, this.lock.holder?.label, true);
+    if (again !== 'go' || !this.lock.take(`Start of ${env}`, env)) {
       this.render(entry);
       void vscode.window.showWarningMessage(
-        again === 'other-start'
-          ? `LazyBicep: ${this.starting} is starting; ${env} was not started.`
+        again === 'other-start' || again === 'go'
+          ? `LazyBicep: ${this.lock.holder?.label} is running; ${env} was not started.`
           : `LazyBicep: the plan of ${env} is no longer the one on the page: not started, nothing was changed.`,
       );
       return;
     }
-    this.starting = env;
     this.renderAll();
     let code = -1;
     try {
       code = await runInTerminal(`LazyBicep: start ${env}`, this.root, this.shell(), path.join('infra', 'azure-setup.ps1'), startArgs(plan, typed));
     } finally {
-      this.starting = undefined;
+      this.lock.release();
     }
     const meaning = startExit(code, env);
     const show = meaning.level === 'info' ? vscode.window.showInformationMessage : meaning.level === 'warning' ? vscode.window.showWarningMessage : vscode.window.showErrorMessage;
@@ -166,7 +176,7 @@ export class PlanPanels {
     this.afterStart(code, meaning.next);
     this.renderAll();
     // The plan shown is used up: read again (after a start there is less to do; exit 5: the new plan).
-    if (this.panels.get(env) === entry) void this.read(env, entry);
+    if (this.panels.get(env) === entry && !entry.busy) void this.read(env, entry);
   }
 }
 

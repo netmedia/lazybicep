@@ -17,6 +17,8 @@ From the project's root, with standard input and output redirected. Modes are th
 - **Out:** every line that starts with `@@ui ` is an event: `@@ui ` and one JSON object on one line. Any other
   line is plain output (from `az`, `gh`, `bicep`): show it as log text.
 - **In:** one line per `ask` event, nothing else. Never write before an `ask` arrives.
+- **Encoding:** both ways UTF-8 without a BOM (the setup reads its standard input as UTF-8 under `-Ui`, not in the
+  console's code page): an answer may have any character (`Čakovec`).
 - **The end:** the process exits; the last event is `summary` (or `error`). The exit code is the setup's (below).
 
 The offline modes don't use `-Ui`: they print one JSON document on standard output (`-Json`). See "JSON modes".

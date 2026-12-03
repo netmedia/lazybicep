@@ -4,15 +4,29 @@
   "description": "A project's Azure infrastructure from one map: the map and answers with help, problems on their lines, generate and validate (the LazyBicep kit in infra/).",
   "version": "0.4.0",
   "publisher": "netmedia",
-  "author": { "name": "Netmedia", "url": "https://netmedia.agency" },
+  "author": {
+    "name": "Netmedia",
+    "url": "https://netmedia.agency"
+  },
   "license": "SEE LICENSE IN LICENSE",
-  "repository": { "type": "git", "url": "https://github.com/netmedia/lazybicep" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/netmedia/lazybicep"
+  },
   "private": true,
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["Azure", "Other"],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Azure",
+    "Other"
+  ],
   "main": "./dist/extension.js",
   "capabilities": {
-    "untrustedWorkspaces": { "supported": false, "description": "LazyBicep runs the project's own PowerShell scripts (infra/)." },
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "LazyBicep runs the project's own PowerShell scripts (infra/)."
+    },
     "virtualWorkspaces": false
   },
   "activationEvents": [
@@ -21,40 +35,264 @@
   ],
   "contributes": {
     "jsonValidation": [
-      { "fileMatch": ["**/infra/infra.map.json"], "url": "./schemas/infra.map.schema.json" },
-      { "fileMatch": ["**/infra/environments/*.json"], "url": "./schemas/answers.schema.json" }
+      {
+        "fileMatch": [
+          "**/infra/infra.map.json"
+        ],
+        "url": "./schemas/infra.map.schema.json"
+      },
+      {
+        "fileMatch": [
+          "**/infra/environments/*.json"
+        ],
+        "url": "./schemas/answers.schema.json"
+      }
     ],
     "commands": [
-      { "command": "lazybicep.validate", "title": "Validate", "category": "LazyBicep", "icon": "$(check-all)" },
-      { "command": "lazybicep.generate", "title": "Generate main.bicep and the workflows", "category": "LazyBicep", "icon": "$(gear)" },
-      { "command": "lazybicep.prepareAnswers", "title": "Prepare answers of an environment", "category": "LazyBicep", "icon": "$(edit)" },
-      { "command": "lazybicep.showPlan", "title": "Show the plan of an environment", "category": "LazyBicep", "icon": "$(preview)" },
-      { "command": "lazybicep.refresh", "title": "Refresh", "category": "LazyBicep", "icon": "$(refresh)" },
-      { "command": "lazybicep.openResource", "title": "Open in the map", "category": "LazyBicep" }
+      {
+        "command": "lazybicep.validate",
+        "title": "Validate",
+        "category": "LazyBicep",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "lazybicep.generate",
+        "title": "Generate main.bicep and the workflows",
+        "category": "LazyBicep",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "lazybicep.prepareAnswers",
+        "title": "Prepare answers of an environment",
+        "category": "LazyBicep",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "lazybicep.showPlan",
+        "title": "Show the plan of an environment",
+        "category": "LazyBicep",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "lazybicep.dryRun",
+        "title": "Dry run",
+        "category": "LazyBicep",
+        "icon": "$(debug-alt)"
+      },
+      {
+        "command": "lazybicep.check",
+        "title": "Check (saved answers, no questions)",
+        "category": "LazyBicep",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "lazybicep.startInteractive",
+        "title": "Start (each change asked)",
+        "category": "LazyBicep",
+        "icon": "$(play)"
+      },
+      {
+        "command": "lazybicep.removeAll",
+        "title": "Remove all of an environment",
+        "category": "LazyBicep",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "lazybicep.addResource",
+        "title": "Add resource",
+        "category": "LazyBicep",
+        "icon": "$(add)"
+      },
+      {
+        "command": "lazybicep.removeResource",
+        "title": "Remove resource from the map",
+        "category": "LazyBicep",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "lazybicep.newProject",
+        "title": "New project",
+        "category": "LazyBicep",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "lazybicep.refresh",
+        "title": "Refresh",
+        "category": "LazyBicep",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "lazybicep.openResource",
+        "title": "Open in the map",
+        "category": "LazyBicep"
+      },
+      {
+        "command": "lazybicep.stopRun",
+        "title": "Stop the run",
+        "category": "LazyBicep",
+        "icon": "$(debug-stop)"
+      }
     ],
     "viewsContainers": {
-      "activitybar": [ { "id": "lazybicep", "title": "LazyBicep", "icon": "media/lazybicep.svg" } ]
+      "activitybar": [
+        {
+          "id": "lazybicep",
+          "title": "LazyBicep",
+          "icon": "media/lazybicep.svg"
+        }
+      ]
     },
     "views": {
-      "lazybicep": [ { "id": "lazybicep.project", "name": "Project", "when": "lazybicep.active" } ]
+      "lazybicep": [
+        {
+          "id": "lazybicep.project",
+          "name": "Project",
+          "when": "lazybicep.active"
+        }
+      ]
     },
     "menus": {
       "view/title": [
-        { "command": "lazybicep.validate", "when": "view == lazybicep.project", "group": "navigation@1" },
-        { "command": "lazybicep.generate", "when": "view == lazybicep.project", "group": "navigation@2" },
-        { "command": "lazybicep.refresh", "when": "view == lazybicep.project", "group": "navigation@3" }
+        {
+          "command": "lazybicep.stopRun",
+          "when": "view == lazybicep.project && lazybicep.running",
+          "group": "navigation@0"
+        },
+        {
+          "command": "lazybicep.validate",
+          "when": "view == lazybicep.project",
+          "group": "navigation@1"
+        },
+        {
+          "command": "lazybicep.generate",
+          "when": "view == lazybicep.project",
+          "group": "navigation@2"
+        },
+        {
+          "command": "lazybicep.refresh",
+          "when": "view == lazybicep.project",
+          "group": "navigation@3"
+        },
+        {
+          "command": "lazybicep.addResource",
+          "when": "view == lazybicep.project",
+          "group": "1_runs@1"
+        },
+        {
+          "command": "lazybicep.newProject",
+          "when": "view == lazybicep.project",
+          "group": "1_runs@2"
+        }
       ],
       "view/item/context": [
-        { "command": "lazybicep.showPlan", "when": "view == lazybicep.project && viewItem == environment", "group": "inline@1" },
-        { "command": "lazybicep.prepareAnswers", "when": "view == lazybicep.project && viewItem == environment", "group": "inline@2" }
+        {
+          "command": "lazybicep.showPlan",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "inline@1"
+        },
+        {
+          "command": "lazybicep.prepareAnswers",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "inline@2"
+        },
+        {
+          "command": "lazybicep.dryRun",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "1_run@1"
+        },
+        {
+          "command": "lazybicep.check",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "1_run@2"
+        },
+        {
+          "command": "lazybicep.startInteractive",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "1_run@3"
+        },
+        {
+          "command": "lazybicep.showPlan",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "1_run@4"
+        },
+        {
+          "command": "lazybicep.prepareAnswers",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "2_answers@1"
+        },
+        {
+          "command": "lazybicep.removeAll",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "9_danger@1"
+        },
+        {
+          "command": "lazybicep.removeResource",
+          "when": "view == lazybicep.project && viewItem == resource",
+          "group": "9_danger@1"
+        },
+        {
+          "command": "lazybicep.addResource",
+          "when": "view == lazybicep.project && viewItem == kind",
+          "group": "inline"
+        }
       ],
       "commandPalette": [
-        { "command": "lazybicep.validate", "when": "lazybicep.active" },
-        { "command": "lazybicep.generate", "when": "lazybicep.active" },
-        { "command": "lazybicep.prepareAnswers", "when": "lazybicep.active" },
-        { "command": "lazybicep.showPlan", "when": "lazybicep.active" },
-        { "command": "lazybicep.refresh", "when": "lazybicep.active" },
-        { "command": "lazybicep.openResource", "when": "false" }
+        {
+          "command": "lazybicep.validate",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.generate",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.prepareAnswers",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.showPlan",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.refresh",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.openResource",
+          "when": "false"
+        },
+        {
+          "command": "lazybicep.dryRun",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.check",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.startInteractive",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.removeAll",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.addResource",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.removeResource",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.newProject",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.stopRun",
+          "when": "lazybicep.running"
+        }
       ]
     },
     "configuration": {
@@ -71,7 +309,14 @@
           "description": "Run -Validate -Json -NoBuild when the map or an environment's answers are saved, and show its problems on their lines."
         }
       }
-    }
+    },
+    "viewsWelcome": [
+      {
+        "view": "lazybicep.project",
+        "contents": "This project has no map yet (infra/infra.map.json).\n[New project](command:lazybicep.newProject)\nIts resources from an analysis of the solution, from Azure, from a Bicep template or a spec, or one by one from the catalog. Nothing in Azure changes until a start.",
+        "when": "lazybicep.noMap"
+      }
+    ]
   },
   "scripts": {
     "schemas": "node scripts/copy-schemas.mjs",

@@ -1,0 +1,107 @@
+@@ui {"t":"hello","protocol":1,"kit":"0.4.0"}
+@@ui {"t":"line","text":"Dry run: every question is asked, nothing is changed or saved.","color":"Cyan"}
+@@ui {"t":"line","text":"Enter accepts the value in brackets; \u0027\u003c\u0027 goes back to the previous question.","color":"Cyan"}
+@@ui {"t":"head","text":"Environment"}
+@@ui {"t":"note","text":"prod  production"}
+@@ui {"t":"note","text":"test  test"}
+@@ui {"t":"note","text":"stag  staging"}
+@@ui {"t":"note","text":"dev   development"}
+@@ui {"t":"note","text":"accp  acceptance"}
+@@ui {"t":"note","text":"environment: stag"}
+@@ui {"t":"env","env":"stag","ghEnv":"staging","saved":false}
+@@ui {"t":"note","text":"first run of this environment: defaults from infra/naming.json"}
+@@ui {"t":"ask","prompt":"Start from the answers of another environment (every question is still asked) (test, -) [test]:","kind":"select","question":"Start from the answers of another environment (every question is still asked)","default":"test","options":["test","-"],"canBack":false}
+@@ui {"t":"note","text":"defaults from infra/environments/test.json, moved to stag: names, custom domains and the deploy branch with stag instead of test (each still asked); shared resources kept"}
+@@ui {"t":"head","text":"Azure CLI"}
+@@ui {"t":"note","text":"signed in as dev@contoso.com"}
+@@ui {"t":"note","text":"1. Contoso Demo (11111111-2222-3333-4444-555555555555)  \u003c- CLI default"}
+@@ui {"t":"ask","prompt":"Subscription (number) [1]:","kind":"text","question":"Subscription (number)","default":"1","options":[],"canBack":true}
+@@ui {"t":"ok","text":"subscription Contoso Demo"}
+@@ui {"t":"head","text":"Prefix (infra/README.md, \"Naming\")"}
+@@ui {"t":"ask","prompt":"Client-project prefix (one part when client and project are the same) [contoso-shop]:","kind":"text","question":"Client-project prefix (one part when client and project are the same)","default":"contoso-shop","options":[],"canBack":true}
+@@ui {"t":"head","text":"Region"}
+@@ui {"t":"ask","prompt":"Resource group [contoso-shop-resgr-stag]:","kind":"text","question":"Resource group","default":"contoso-shop-resgr-stag","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Region [westeurope]:","kind":"text","question":"Region","default":"westeurope","options":[],"canBack":true}
+@@ui {"t":"note","text":"resource group contoso-shop-resgr-stag: new (westeurope)"}
+@@ui {"t":"res","key":"resourceGroup","name":"contoso-shop-resgr-stag","state":"new","group":""}
+@@ui {"t":"head","text":"Names (Enter = the value in brackets)"}
+@@ui {"t":"ask","prompt":"App Service plan [contoso-shop-appplan-stag]:","kind":"text","question":"App Service plan","default":"contoso-shop-appplan-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"plan","name":"contoso-shop-appplan-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Size of App Service plan (B1, B2, P0v3, P1v3) [B1]:","kind":"select","question":"Size of App Service plan","default":"B1","options":["B1","B2","P0v3","P1v3"],"canBack":true}
+@@ui {"t":"ask","prompt":"Sub application name of Shop API (\u0027-\u0027 for none) [-]:","kind":"text","question":"Sub application name of Shop API (\u0027-\u0027 for none)","default":"-","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Shop API identity (user-assigned managed identity) [contoso-shop-apiapp-ident-stag]:","kind":"text","question":"Shop API identity (user-assigned managed identity)","default":"contoso-shop-apiapp-ident-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"apiIdentity","name":"contoso-shop-apiapp-ident-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Shop API (\u003cname\u003e.azurewebsites.net) [contoso-shop-apiapp-stag]:","kind":"text","question":"Shop API (\u003cname\u003e.azurewebsites.net)","default":"contoso-shop-apiapp-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"api","name":"contoso-shop-apiapp-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Sub application name of Admin API (\u0027-\u0027 for none) [adminapi]:","kind":"text","question":"Sub application name of Admin API (\u0027-\u0027 for none)","default":"adminapi","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Admin API identity (user-assigned managed identity) [contoso-shop-adminapi-apiapp-ident-stag]:","kind":"text","question":"Admin API identity (user-assigned managed identity)","default":"contoso-shop-adminapi-apiapp-ident-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"adminApiIdentity","name":"contoso-shop-adminapi-apiapp-ident-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Admin API (\u003cname\u003e.azurewebsites.net) [contoso-shop-adminapi-apiapp-stag]:","kind":"text","question":"Admin API (\u003cname\u003e.azurewebsites.net)","default":"contoso-shop-adminapi-apiapp-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"adminApi","name":"contoso-shop-adminapi-apiapp-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Sub application name of Web app (\u0027-\u0027 for none) [-]:","kind":"text","question":"Sub application name of Web app (\u0027-\u0027 for none)","default":"-","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Web app (a Static Web App) [contoso-shop-statapp-stag]:","kind":"text","question":"Web app (a Static Web App)","default":"contoso-shop-statapp-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"web","name":"contoso-shop-statapp-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Static Web App plan of Web app (Free, Standard) [Free]:","kind":"select","question":"Static Web App plan of Web app","default":"Free","options":["Free","Standard"],"canBack":true}
+@@ui {"t":"ask","prompt":"Log Analytics workspace (of Application Insights or a Container Apps environment) [contoso-shop-logs-stag]:","kind":"text","question":"Log Analytics workspace (of Application Insights or a Container Apps environment)","default":"contoso-shop-logs-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"workspace","name":"contoso-shop-logs-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Application Insights [contoso-shop-stag-insights]:","kind":"text","question":"Application Insights","default":"contoso-shop-stag-insights","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"insights","name":"contoso-shop-stag-insights","state":"new","group":""}
+@@ui {"t":"ask","prompt":"SQL server (globally unique: \u003cname\u003e.database.windows.net) [contoso-shop-sqlserv-stag]:","kind":"text","question":"SQL server (globally unique: \u003cname\u003e.database.windows.net)","default":"contoso-shop-sqlserv-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"sqlServer","name":"contoso-shop-sqlserv-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Entra admin of SQL server (a user\u0027s sign-in name or a group\u0027s name; Enter = you) [dev@contoso.com]:","kind":"text","question":"Entra admin of SQL server (a user\u0027s sign-in name or a group\u0027s name; Enter = you)","default":"dev@contoso.com","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Shop database (on SQL server) [contoso-shop-sqldb-stag]:","kind":"text","question":"Shop database (on SQL server)","default":"contoso-shop-sqldb-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created by the template"}
+@@ui {"t":"res","key":"shopDb","name":"contoso-shop-sqldb-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Size of Shop database (Basic, S0, S1, GP_S_Gen5_1, GP_S_Gen5_2) [Basic]:","kind":"select","question":"Size of Shop database","default":"Basic","options":["Basic","S0","S1","GP_S_Gen5_1","GP_S_Gen5_2"],"canBack":true}
+@@ui {"t":"ask","prompt":"Service Bus (globally unique: \u003cname\u003e.servicebus.windows.net) [contoso-shop-sbus-stag]:","kind":"text","question":"Service Bus (globally unique: \u003cname\u003e.servicebus.windows.net)","default":"contoso-shop-sbus-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"bus","name":"contoso-shop-sbus-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"Tier of Service Bus (Basic, Standard) [Basic]:","kind":"select","question":"Tier of Service Bus","default":"Basic","options":["Basic","Standard"],"canBack":true}
+@@ui {"t":"ask","prompt":"Key Vault (globally unique) [contoso-shop-kv-stag]:","kind":"text","question":"Key Vault (globally unique)","default":"contoso-shop-kv-stag","options":[],"canBack":true}
+@@ui {"t":"note","text":"new, created in contoso-shop-resgr-stag"}
+@@ui {"t":"res","key":"vault","name":"contoso-shop-kv-stag","state":"new","group":""}
+@@ui {"t":"ask","prompt":"App registration GitHub Actions deploys with [contoso-shop-deploy-stag]:","kind":"text","question":"App registration GitHub Actions deploys with","default":"contoso-shop-deploy-stag","options":[],"canBack":true}
+@@ui {"t":"head","text":"GitHub"}
+@@ui {"t":"ask","prompt":"Repository (owner/name) [contoso/shop]:","kind":"text","question":"Repository (owner/name)","default":"contoso/shop","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Branch that deploys to staging (\u0027-\u0027 = manual runs only) [staging]:","kind":"text","question":"Branch that deploys to staging (\u0027-\u0027 = manual runs only)","default":"staging","options":[],"canBack":true}
+@@ui {"t":"note","text":"GitHub environment staging, deployed from staging"}
+@@ui {"t":"head","text":"Estimated monthly cost (EUR; list prices from prices.azure.com, westeurope)"}
+@@ui {"t":"cost","currency":"EUR","source":"list prices from prices.azure.com, westeurope","rows":[{"what":"App Service plan contoso-shop-appplan-stag (B1, Linux, always on)","amount":"11,97"},{"what":"Static Web App contoso-shop-statapp-stag (Free)","amount":"0,00"},{"what":"Key Vault contoso-shop-kv-stag","amount":"\u003c 0,10"},{"what":"Application Insights + Log Analytics","amount":"0,00 up to 5 GB of logs a month, then 2,73 per GB"},{"what":"SQL server contoso-shop-sqlserv-stag (free; its databases cost)","amount":"0,00"},{"what":"SQL database contoso-shop-sqldb-stag (Basic)","amount":"4,21"},{"what":"Service Bus contoso-shop-sbus-stag (Basic)","amount":"\u003c 0.10 (per million operations)"},{"what":"Custom domains, certificates, managed identities, app registration","amount":"0,00"}],"total":"16,18","totalText":"16,18 EUR a month (+ logs beyond the free amount; without VAT and discounts)"}
+@@ui {"t":"ask","prompt":"Monthly budget of stag, in the subscription\u0027s billing currency (mails at 80 % and 100 % of it and when the forecast passes it; nothing is stopped; \u0027-\u0027 for none) [100]:","kind":"text","question":"Monthly budget of stag, in the subscription\u0027s billing currency (mails at 80 % and 100 % of it and when the forecast passes it; nothing is stopped; \u0027-\u0027 for none)","default":"100","options":[],"canBack":true}
+@@ui {"t":"ask","prompt":"Who gets the budget\u0027s mails (comma-separated) [dev@contoso.com]:","kind":"text","question":"Who gets the budget\u0027s mails (comma-separated)","default":"dev@contoso.com","options":[],"canBack":true}
+@@ui {"t":"head","text":"1. Azure resources"}
+@@ui {"t":"missing","text":"resource group contoso-shop-resgr-stag"}
+@@ui {"t":"head","text":"Database access"}
+@@ui {"t":"missing","text":"database user contoso-shop-apiapp-ident-stag in contoso-shop-sqldb-stag: the app\u0027s identity comes first"}
+@@ui {"t":"missing","text":"database user contoso-shop-adminapi-apiapp-ident-stag in contoso-shop-sqldb-stag: the app\u0027s identity comes first"}
+@@ui {"t":"head","text":"Budget"}
+@@ui {"t":"missing","text":"monthly budget of contoso-shop-resgr-stag: 100, mails to dev@contoso.com at 80 % and 100 % and when the forecast passes it"}
+@@ui {"t":"head","text":"2. GitHub -\u003e Azure trust (OIDC)"}
+@@ui {"t":"missing","text":"app registration contoso-shop-deploy-stag"}
+@@ui {"t":"res","key":"deployApp","name":"contoso-shop-deploy-stag","state":"new","group":""}
+@@ui {"t":"head","text":"3. GitHub environment staging"}
+@@ui {"t":"note","text":"The GitHub CLI is not installed or not signed in (winget install GitHub.cli, gh auth login, then run"}
+@@ui {"t":"note","text":"this again to set and check them), so by hand: an environment named staging"}
+@@ui {"t":"note","text":"(https://github.com/contoso/shop/settings/environments) with these variables:"}
+@@ui {"t":"note","text":"  AZURE_CLIENT_ID        (after step 2)"}
+@@ui {"t":"note","text":"  AZURE_TENANT_ID        aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}
+@@ui {"t":"note","text":"  AZURE_SUBSCRIPTION_ID  11111111-2222-3333-4444-555555555555"}
+@@ui {"t":"note","text":"  AZURE_API_NAME         contoso-shop-apiapp-stag"}
+@@ui {"t":"note","text":"  AZURE_ADMIN_API_NAME   contoso-shop-adminapi-apiapp-stag"}
+@@ui {"t":"note","text":"deployment branches: selected branches, only staging"}
+@@ui {"t":"note","text":"and the secret AZURE_STATIC_WEB_APPS_API_TOKEN_WEB (after step 1)"}
+@@ui {"t":"missing","text":"GitHub environment staging not checked (no GitHub CLI)"}
+@@ui {"t":"head","text":"4. Custom domains"}
+@@ui {"t":"head","text":"5. Live"}
+@@ui {"t":"head","text":"Next steps (by hand)"}
+@@ui {"t":"steps","items":[{"title":"Create the resources","where":"this PowerShell window (repository root)","what":["Run this again and choose 3. Start: .\\infra\\azure-setup.ps1 -Start -Environment stag; the steps below follow."]},{"title":"Set up the GitHub environment staging","where":"https://github.com/contoso/shop/settings/environments (New environment: staging)","what":["Deployment branches and tags: Selected branches -\u003e Add rule: staging","Environment variables -\u003e Add variable, for each:","  AZURE_CLIENT_ID        (after step 2 of this script: run it again)","  AZURE_TENANT_ID        aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","  AZURE_SUBSCRIPTION_ID  11111111-2222-3333-4444-555555555555","  AZURE_API_NAME         contoso-shop-apiapp-stag","  AZURE_ADMIN_API_NAME   contoso-shop-adminapi-apiapp-stag","Environment secrets -\u003e Add secret: AZURE_STATIC_WEB_APPS_API_TOKEN_WEB, the value of","  az staticwebapp secrets list -g contoso-shop-resgr-stag -n contoso-shop-statapp-stag --query properties.apiKey -o tsv"]}]}
+@@ui {"t":"summary","env":"stag","ghEnv":"staging","open":["resource group contoso-shop-resgr-stag","database user contoso-shop-apiapp-ident-stag in contoso-shop-sqldb-stag: the app\u0027s identity comes first","database user contoso-shop-adminapi-apiapp-ident-stag in contoso-shop-sqldb-stag: the app\u0027s identity comes first","monthly budget of contoso-shop-resgr-stag: 100, mails to dev@contoso.com at 80 % and 100 % and when the forecast passes it","app registration contoso-shop-deploy-stag","GitHub environment staging not checked (no GitHub CLI)"],"code":1}
