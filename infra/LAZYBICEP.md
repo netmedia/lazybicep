@@ -829,8 +829,35 @@ What changes with groups:
   by no group any more; the setup says so with the command to delete it once every group deploys with its own.
 
 Without `deployGroups` nothing of this applies: one repository, its workflows call `infra/route.ps1`, one app
-registration and one GitHub environment, as before. Coming with the next steps: Deploy (one app, one group or all,
-in order, from lazybicep and VS Code).
+registration and one GitHub environment, as before. Coming with the next step: the Deploy groups screen in
+lazybicep and the view in VS Code.
+
+## Deploy
+
+Deploying an environment's apps from here: their workflows are started on GitHub with your GitHub CLI sign-in (`gh
+auth login`), on the environment's deploy branch of each repository, and watched to their end. Only from a
+developer's machine: GitHub itself never deploys across repositories.
+
+```powershell
+.\infra\azure-setup.ps1 -Deploy -Environment test                       # every deploy group, in order
+.\infra\azure-setup.ps1 -Deploy -Environment test -Group clientapps     # one group
+.\infra\azure-setup.ps1 -Deploy -Environment test -Key api              # one app, its own workflow
+.\infra\azure-setup.ps1 -Deploy -Environment prod -DryRun               # only what would be deployed
+```
+
+- **What runs:** each deploy group's `deploy-<group>.yml` (its apps in their order); without deploy groups each
+  app's own workflow, the apps that migrate first and `deploy.after`.
+- **The order between groups:** a group whose apps use another group's apps (a connection, a setting naming it:
+  the front end calls the API) or name them in `deploy.after` deploys after it. Groups with no order between them
+  run at the same time; a cycle stops the deploy before anything starts.
+- **First it shows** each run's repository, branch and last commit (an environment of manual runs: the default
+  branch), then asks: `Deploy to test?`, production by typing `deploy production`. `-Confirm "deploy <GitHub
+  environment>"` confirms in advance (scripts).
+- **A failed run stops the runs after it**; what already deployed stays. Exit 0 when everything deployed, 1 when
+  anything didn't (listed with the command for its log), 4 when not confirmed.
+- **Its own run:** a deploy group's workflow takes a `nonce` that titles the run, so a deploy never watches
+  someone else's run of the same workflow; without one, the run that wasn't there before on that branch (two
+  started at once are reported, not guessed).
 
 ## Builds
 

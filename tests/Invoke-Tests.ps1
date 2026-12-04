@@ -479,6 +479,63 @@ Test-That 'deploy groups: a dry run plans an app registration per group that sig
     if ($text -match 'repo:contoso/shop:') { return "trust for the answers' repo: $text" }
     if ((Read-JsonFile $wsTest).PSObject.Properties['deployGroups']) { return 'answers written by a dry run' }
 }
+Test-That '-Deploy without a signed-in GitHub CLI: exit 2, nothing started' {
+    $r = Invoke-Kit $ws @('-Deploy', '-Environment', 'test', '-Confirm', 'deploy test', '-NoColor')
+    if ($r.Code -ne 2 -or $r.Out -notmatch 'GitHub CLI is not installed or not signed in') { return "exit $($r.Code): $($r.Out)" }
+    if (@($r.Calls | Where-Object { $_ -match '^gh workflow run' }).Count) { return 'a workflow started' }
+}
+$env:LAZYBICEP_FAKE_GH = 'signedin'
+# The web app deploys after the API (deploy.after across groups: the client apps after the backend).
+$wsMapKeep = [IO.File]::ReadAllText($wsMapFile)
+$m = Read-JsonFile $wsMapFile
+$webDef = @($m.resources | Where-Object { $_.key -eq 'web' })[0]
+$webDef.deploy | Add-Member -NotePropertyName after -NotePropertyValue @('api') -Force
+Write-JsonFile $wsMapFile $m
+try {
+    Test-That 'deploy groups: -Deploy -DryRun shows each group''s branch and its last commit, starts nothing' {
+        $r = Invoke-Kit $ws @('-Deploy', '-DryRun', '-Environment', 'prod', '-NoColor')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out)" }
+        if ($r.Out -notmatch 'backend\s+contoso/shop-backend\s+production @ 4f2c1a0  Last change on production') { return "backend: $($r.Out)" }
+        if ($r.Out -notmatch 'clientapps\s+contoso/shop-clientapps\s+main @ 4f2c1a0') { return "clientapps (its own branch main): $($r.Out)" }
+        if (@($r.Calls | Where-Object { $_ -match '^gh workflow run' }).Count) { return 'a workflow started' }
+    }
+    Test-That 'deploy groups: -Deploy with another confirmation: exit 4, nothing started' {
+        $r = Invoke-Kit $ws @('-Deploy', '-Environment', 'test', '-Confirm', 'deploy production', '-NoColor')
+        if ($r.Code -ne 4) { return "exit $($r.Code): $($r.Out)" }
+        if (@($r.Calls | Where-Object { $_ -match '^gh workflow run' }).Count) { return 'a workflow started' }
+    }
+    Test-That 'deploy groups: -Deploy starts each group''s workflow on its branch, the group used by the other first' {
+        $r = Invoke-Kit $ws @('-Deploy', '-Environment', 'test', '-Confirm', 'deploy test', '-NoColor')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $runs = @($r.Calls | Where-Object { $_ -match '^gh workflow run' })
+        if ($runs.Count -ne 2) { return "runs: $($runs -join ' | ')" }
+        if ($runs[0] -notmatch '^gh workflow run deploy-backend\.yml --repo contoso/shop-backend --ref test -f environment=test -f nonce=\w+') { return "first: $($runs[0])" }
+        if ($runs[1] -notmatch '^gh workflow run deploy-clientapps\.yml --repo contoso/shop-clientapps --ref test') { return "second: $($runs[1])" }
+        if ($r.Out -notmatch 'deploy-clientapps\.yml: web, after backend') { return "the order isn't shown: $($r.Out)" }
+        if ($r.Out -notmatch 'deployed \(backend, clientapps\)') { return "no summary: $($r.Out)" }
+    }
+    Test-That 'deploy groups: a failed group stops the groups after it (exit 1); -Group deploys one' {
+        $env:LAZYBICEP_FAKE_FAIL = 'deploy-backend.yml'
+        try {
+            $r = Invoke-Kit $ws @('-Deploy', '-Environment', 'test', '-Confirm', 'deploy test', '-NoColor')
+            if ($r.Code -ne 1) { return "exit $($r.Code): $($r.Out)" }
+            if (@($r.Calls | Where-Object { $_ -match '^gh workflow run deploy-clientapps' }).Count) { return 'clientapps started after backend failed' }
+            if ($r.Out -notmatch 'clientapps: not started \(backend didn''t deploy\)') { return "not said: $($r.Out)" }
+        } finally { Remove-Item Env:\LAZYBICEP_FAKE_FAIL }
+        $r = Invoke-Kit $ws @('-Deploy', '-Environment', 'test', '-Group', 'clientapps', '-Confirm', 'deploy test', '-NoColor')
+        $runs = @($r.Calls | Where-Object { $_ -match '^gh workflow run' })
+        if ($r.Code -ne 0 -or $runs.Count -ne 1 -or $runs[0] -notmatch 'deploy-clientapps\.yml') { return "-Group clientapps: exit $($r.Code), $($runs -join ' | ')" }
+    }
+    Test-That 'one repository: -Deploy -Key starts that app''s workflow on the environment''s branch' {
+        $r = Invoke-Kit $shop @('-Deploy', '-Environment', 'test', '-Key', 'api', '-Confirm', 'deploy test', '-NoColor')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $runs = @($r.Calls | Where-Object { $_ -match '^gh workflow run' })
+        if ($runs.Count -ne 1 -or $runs[0] -notmatch '^gh workflow run api\.yml --repo contoso/shop --ref test -f environment=test$') { return "runs: $($runs -join ' | ')" }
+    }
+} finally {
+    Remove-Item Env:\LAZYBICEP_FAKE_GH
+    [IO.File]::WriteAllText($wsMapFile, $wsMapKeep, $utf8)
+}
 Test-That 'initintoproject -Layout workspace: from a repository in a workspace, the kit goes into the workspace' {
     $w = Join-Path $work 'layout'
     foreach ($r in @('api', 'web')) { New-Item -ItemType Directory -Force -Path (Join-Path $w $r) | Out-Null; & git -C (Join-Path $w $r) init -q 2>$null }

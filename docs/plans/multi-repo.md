@@ -1,7 +1,7 @@
 # Plan: deploy groups, one setup across several repositories
 
 Status: proposal of 04.12.2026; the open questions decided the same day (below). Steps 1 (workspace layout) and 2
-(the map and generate) built on 04.12.2026 (PR #22); step 3 (the setup per group) the same day; 4-5 to do.
+(the map and generate) built on 04.12.2026 (PR #22); step 3 (the setup per group, PR #23) and step 4 (Deploy) the same day; 5 to do.
 
 ## The problem
 
