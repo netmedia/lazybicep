@@ -1,7 +1,7 @@
 # Plan: deploy groups, one setup across several repositories
 
 Status: proposal of 04.12.2026; the open questions decided the same day (below). Steps 1 (workspace layout) and 2
-(the map and generate) built on 04.12.2026; 3-5 to do.
+(the map and generate) built on 04.12.2026 (PR #22); step 3 (the setup per group) the same day; 4-5 to do.
 
 ## The problem
 
@@ -220,5 +220,11 @@ DEPLOY GROUPS                                     test             production
 
 As built: without `deployGroups` the workflows stay exactly as before (`infra/route.ps1`, no `workflow_call`, no
 group workflow); a single repository that wants `deploy-main.yml` declares one group with folder `.`.
+
+As built (step 3): a group's app registration is the deploy one's name with the group's key before its type,
+`<prefix>-<sub>-<group>-deploy-<env>` (the naming rules' pattern, not a new one); its client id is saved as
+`deployGroups.<key>.clientId`. The registration of before stays where it is: the setup names it, with the command
+to delete it, while its client id is still in the answers. A repository the GitHub CLI's account can't reach is
+reported, and the other groups go on.
 
 A single-repository project gets step 4 too: "deploy everything to test" from the UI.

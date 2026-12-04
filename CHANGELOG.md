@@ -6,7 +6,7 @@ with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet 
 
 ## Unreleased (0.5.0: deploy groups, one setup across several repositories)
 
-The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). Steps 1 and 2 of 5 are in:
+The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). Steps 1 to 3 of 5 are in:
 
 - **The workspace layout:** `initintoproject` puts the kit into the Netmedia workspace above the solution's
   repositories (`-Layout workspace`; its repositories from `workspace.json`, else the git repositories one level
@@ -18,7 +18,14 @@ The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). Steps 1 and 2 of
   `deploy.after`). A group may deploy an environment from its own branch (`deployGroups.<key>.branch` in the
   answers). `-Validate` checks each group's folder is a checkout of its `repo`; removing an app takes it out of its
   group.
-- A map without `deployGroups` makes the same workflows as before, byte for byte.
+- **The setup per group:** steps 2 and 3 run once per deploy group, in its repository: its own app registration
+  (`<prefix>-<sub>-<group>-deploy-<env>`, client id in `deployGroups.<key>.clientId`) with the deploy roles of its
+  own apps only (none for a group of Static Web Apps), its GitHub environment, branch policy, ruleset, variables,
+  tokens and migration connection, and a check that its workflows on the deploy branch are the generated ones.
+  The answers need no `repo`; each group's branch is asked. Remove deletes every group's environment and app
+  registration. The terminal UI shows each group's repository and branch.
+- A map without `deployGroups` makes the same workflows as before, byte for byte, and the same single app
+  registration and GitHub environment.
 
 ## 0.4.2 (2026-12-04; the terminal UI and VS Code do the same work)
 

@@ -811,11 +811,26 @@ What changes with groups:
   workflow (they take `workflow_call`) in order: the apps that migrate a database first, then the others; an app's
   `deploy.after` (keys of its group) adds an order. It runs inside its repository, so it needs no other token.
 - **A build** (`builds`) goes to the repository of its `group`, else to the project's own.
+- **The setup's GitHub steps run once per group** (2. GitHub -> Azure trust, 3. GitHub environment), in its
+  repository: GitHub trusts a repository's environment, so each group gets
+  - **its own app registration**, `<prefix>-<sub>-<group>-deploy-<env>` (the deploy one's name with the group's
+    key), trusted by its repository's environment only, with the deploy roles of **its own apps** (and AcrPush on
+    the registry its container apps use) and, when one of its apps migrates, the database user. Its client id is
+    saved as `deployGroups.<key>.clientId` in the environment's answers. A group of Static Web Apps only gets none:
+    they deploy with their tokens;
+  - **its GitHub environment**: the deploy branch, the branch's ruleset, the variables of its apps (and the
+    registration's client id, tenant and subscription when it signs in), its Static Web Apps' tokens, its
+    migration connection;
+  - a check that **its workflows on the deploy branch** are the ones `generate.ps1` makes (read from GitHub).
+- **The answers have no `repo`:** each group's is in the map. Each group's branch is asked with the environment's
+  as its default, and saved under `deployGroups.<key>.branch` only when it differs.
+- **Remove** deletes every group's GitHub environment and app registration.
+- **From one repository to groups:** the app registration of before (`<deploy key>ClientId` in the answers) is used
+  by no group any more; the setup says so with the command to delete it once every group deploys with its own.
 
-Without `deployGroups` nothing of this applies: one repository, its workflows call `infra/route.ps1`, as before.
-Coming with the next steps: the setup's GitHub steps per group (each repository's environment, variables, and its
-own app registration with deploy rights on its own apps only), and Deploy (one app, one group or all, in order,
-from lazybicep and VS Code).
+Without `deployGroups` nothing of this applies: one repository, its workflows call `infra/route.ps1`, one app
+registration and one GitHub environment, as before. Coming with the next steps: Deploy (one app, one group or all,
+in order, from lazybicep and VS Code).
 
 ## Builds
 

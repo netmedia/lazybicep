@@ -1628,6 +1628,94 @@ function Get-SignInObjectIdAnswer([string]$Key) { return "${Key}SignInObjectId" 
 # GitHub Actions' app registration's client id in the environment's answers (<deploy key>ClientId).
 function Get-DeployClientIdAnswer([string]$Key) { return "${Key}ClientId" }
 
+# --- deploy groups (the map's deployGroups): GitHub's steps once per group, each in its own repository ---------
+function Test-Grouped { return [bool]@($map.deployGroups | Where-Object { $_ }).Count }
+function Get-DeployKeys { return @($defs | Where-Object { $_.deploy } | ForEach-Object { [string]$_.key }) }
+# A group's answer of the environment (deployGroups.<key>.<name>), '' when none.
+function Get-GroupAnswer($Saved, [string]$Group, [string]$Name) {
+    if ($Saved -and $Saved.deployGroups -and $Saved.deployGroups.$Group -and $Saved.deployGroups.$Group.$Name) { return [string]$Saved.deployGroups.$Group.$Name }
+    return ''
+}
+# The deploy groups the setup works on, each @{ Key; Name; Repo; Apps; Branch; ClientId }: the map's, with the
+# environment's answers (deployGroups.<key>.branch, else $Branch). An app with a deploy in no group is in the group
+# whose folder is the project's own ('.'), as generate.ps1 has it. Without deployGroups: one group (Key '') of every
+# app in $Repo, its app registration the deploy one of today (<deploy key>ClientId).
+function Get-SetupGroups([string]$Repo, [string]$Branch, $Saved) {
+    $deployKeys = @(Get-DeployKeys)
+    if (-not (Test-Grouped)) { return @([pscustomobject]@{ Key = ''; Name = ''; Repo = $Repo; Apps = $deployKeys; Branch = $Branch; ClientId = '' }) }
+    $listed = @($map.deployGroups | Where-Object { $_ } | ForEach-Object { @($_.apps) } | ForEach-Object { [string]$_ })
+    $out = @()
+    foreach ($g in @($map.deployGroups | Where-Object { $_ })) {
+        $key = [string]$g.key
+        $apps = @($g.apps | Where-Object { $_ } | ForEach-Object { [string]$_ })
+        if (@('', '.') -contains [string]$g.folder) { $apps += @($deployKeys | Where-Object { $listed -notcontains $_ }) }
+        $b = Get-GroupAnswer $Saved $key 'branch'
+        if (-not $b) { $b = $Branch }
+        $name = [string]$g.name
+        if (-not $name) { $name = $key }
+        $out += [pscustomobject]@{ Key = $key; Name = $name; Repo = [string]$g.repo; Apps = $apps; Branch = $b; ClientId = (Get-GroupAnswer $Saved $key 'clientId') }
+    }
+    return $out
+}
+# The setup group an app is deployed from (the first when it is in none).
+function Get-AppSetupGroup($Groups, [string]$Key) {
+    $g = @($Groups | Where-Object { @($_.Apps) -contains $Key }) | Select-Object -First 1
+    if ($g) { return $g }
+    return @($Groups)[0]
+}
+# A group's app registration: the deploy one's name with the group's key before its type
+# (<prefix>-<sub>-<group>-deploy-<env>), else at its end.
+function Get-GroupDeployName([string]$Name, [string]$Key) {
+    if (-not $Key -or -not $Name) { return $Name }
+    if ($Name -match '^(.*)(-deploy(-.*)?)$') { return "$($Matches[1])-$Key$($Matches[2])" }
+    return "$Name-$Key"
+}
+# The roles a group's app registration needs (the map's deployRoles): on its own apps, and on what they deploy into
+# (a container registry: AcrPush) when one of its apps uses it. Every role in a map without groups.
+function Get-GroupRoles($Group) {
+    $deployKeys = @(Get-DeployKeys)
+    foreach ($dr in @($map.github.deployRoles | Where-Object { $_ })) {
+        $r = [string]$dr.resource
+        if (-not $Group.Key) { $dr; continue }
+        if ($deployKeys -contains $r) { if (@($Group.Apps) -contains $r) { $dr }; continue }
+        $users = @(Get-ContainerAppsUsing $r)
+        if (-not $users.Count -or @($users | Where-Object { @($Group.Apps) -contains $_ }).Count) { $dr }
+    }
+}
+# Whether a group signs in to Azure: a role to deploy with, or migrations to run. A group of Static Web Apps only
+# deploys with their tokens: no app registration. Always in a map without groups (as before deploy groups).
+function Test-GroupSignsIn($Group, $Migrating) {
+    if (-not $Group.Key) { return $true }
+    return [bool](@(Get-GroupRoles $Group).Count -or @($Migrating | Where-Object { @($Group.Apps) -contains $_.App }).Count)
+}
+# The GitHub variables of a group, unexpanded: the map's, without those naming another group's apps; a group that
+# doesn't sign in to Azure only those naming its own apps (no client id, tenant or subscription).
+function Get-GroupVariables($Group, [bool]$SignsIn) {
+    $deployKeys = @(Get-DeployKeys)
+    $out = [ordered]@{}
+    foreach ($p in @($map.github.variables.PSObject.Properties)) {
+        $keys = @([regex]::Matches([string]$p.Value, '\{([^{}]+)\}') | ForEach-Object { $_.Groups[1].Value.Split('|') } | ForEach-Object { $_.Split('.')[0] })
+        if ($Group.Key) {
+            if (@($keys | Where-Object { $deployKeys -contains $_ -and @($Group.Apps) -notcontains $_ }).Count) { continue }
+            if (-not $SignsIn -and -not @($keys | Where-Object { @($Group.Apps) -contains $_ }).Count) { continue }
+        }
+        $out[$p.Name] = [string]$p.Value
+    }
+    return $out
+}
+# One answer of a group in the environment's saved file (deployGroups.<group>.<name>), written by a start.
+function Save-GroupAnswer([string]$File, [string]$Group, [string]$Name, [string]$Value) {
+    if ($script:readOnly -or -not (Test-Path $File)) { return }
+    $saved = Read-Json $File
+    if (-not $saved.deployGroups) { Set-Prop $saved 'deployGroups' ([pscustomobject][ordered]@{}) }
+    if (-not $saved.deployGroups.$Group) { Set-Prop $saved.deployGroups $Group ([pscustomobject][ordered]@{}) }
+    if ([string]$saved.deployGroups.$Group.$Name -eq $Value) { return }
+    Set-Prop $saved.deployGroups.$Group $Name $Value
+    [IO.File]::WriteAllText($File, (ConvertTo-Json -InputObject $saved -Depth 10) + "`n", $utf8)
+    $script:saved = $saved
+    Note "infra/environments/$(Split-Path $File -Leaf): deployGroups.$Group.$Name = $Value (commit it)"
+}
+
 # --- input checked before it goes to az / gh ---------------------------------------------------------------
 function Test-Guid([string]$Value) { return [bool]($Value -match '^[0-9a-fA-F-]{36}$') }
 function Test-SecretName([string]$Value) { return [bool]($Value -cmatch '^[0-9A-Za-z-]{1,127}$') }
@@ -4448,8 +4536,11 @@ function Get-AnswerQuestions([string]$Env, $Saved) {
             Q $a "Entra group whose members may sign in to $($def.title)" $v $(if ($v -ne '-' -and $v -notmatch '^[^|]+\|[0-9a-fA-F-]{36}$') { "'-' (nobody yet) or <group name>|<object id>" } else { '' })
         }
     } finally { $script:choices = $keepChoices }
-    $v = [string](& $get 'repo')
-    Q 'repo' 'Repository (owner/name)' $v $(if ($v -notmatch '^[\w.-]+/[\w.-]+$') { 'owner/name of the GitHub repository' } else { '' })
+    # The repository: of the answers, or (deploy groups) each group's in the map.
+    if (-not (Test-Grouped)) {
+        $v = [string](& $get 'repo')
+        Q 'repo' 'Repository (owner/name)' $v $(if ($v -notmatch '^[\w.-]+/[\w.-]+$') { 'owner/name of the GitHub repository' } else { '' })
+    }
     $v = [string](& $get 'branch')
     $p = ''
     if (-not $v) { $p = "the branch that deploys to $($naming.environments.$Env) ('-' = manual runs only)" }
@@ -4457,6 +4548,24 @@ function Get-AnswerQuestions([string]$Env, $Saved) {
     elseif ($v -ne '-' -and $v -notmatch '^[A-Za-z0-9._/-]+$') { $p = 'a branch name (letters, digits, . _ / -)' }
     elseif (@(Get-BranchOwners $Env $v).Count) { $p = "$v deploys to $((@(Get-BranchOwners $Env $v)) -join ', ') already: one branch per environment (infra/route.ps1 picks the environment by the branch)" }
     Q 'branch' "Branch that deploys to $($naming.environments.$Env)" $v $p
+    # Per deploy group: a branch of its own (when not the environment's), its app registration's client id.
+    $dg = & $get 'deployGroups'
+    if ($dg) {
+        $groupKeys = @($map.deployGroups | Where-Object { $_ } | ForEach-Object { [string]$_.key })
+        foreach ($p in @($dg.PSObject.Properties)) {
+            if ($groupKeys -notcontains $p.Name) { Q "deployGroups.$($p.Name)" "Deploy group $($p.Name)" $null "$($p.Name) is no deploy group of the map ($($groupKeys -join ', '))"; continue }
+            $gb = [string]$p.Value.branch
+            if ($p.Value.PSObject.Properties['branch']) {
+                $gp = ''
+                if (-not $gb) { $gp = "the branch of $($p.Name), or leave it out (the environment's)" }
+                elseif ($gb -eq '-' -and $Env -eq 'prod') { $gp = "$($naming.environments.$Env) deploys from a branch only, not '-'" }
+                elseif ($gb -ne '-' -and $gb -notmatch '^[A-Za-z0-9._/-]+$') { $gp = 'a branch name (letters, digits, . _ / -)' }
+                Q "deployGroups.$($p.Name).branch" "Branch of $($p.Name) that deploys to $($naming.environments.$Env)" $gb $gp
+            }
+            $gid = [string]$p.Value.clientId
+            if ($gid -and -not (Test-Guid $gid)) { Q "deployGroups.$($p.Name).clientId" "deployGroups.$($p.Name).clientId" $gid 'a GUID (written by a start; leave it out before the first one)' }
+        }
+    }
     $v = [string](& $get 'budget')
     Q 'budget' "Monthly budget of $Env" $v $(if ($v -ne '-' -and -not ($v -match '^\d+$' -and [int64]$v -gt 0)) { "a whole amount (e.g. 150), or '-' for none" } else { '' })
     if ($v -and $v -ne '-') {
@@ -5357,45 +5466,70 @@ function Invoke-Setup {
 
     Head 'GitHub'
     $haveGh = $ghExe -and (Test-Gh @('auth', 'status'))
-    $remote = $null
-    $r = Invoke-Native 'git' @('-C', $root, 'remote', 'get-url', 'origin')
-    if ($r.Code -eq 0 -and $r.Text -match 'github\.com[:/](.+?)(\.git)?$') { $remote = $Matches[1] }
-    while ($true) {
-        $default = $remote
-        if ($saved -and $saved.repo) { $default = $saved.repo }
-        $repo = Ask 'Repository (owner/name)' $default
-        if ($repo -notmatch '^[\w.-]+/[\w.-]+$') { Note 'X owner/name' }
-        elseif ($haveGh -and -not (Test-Gh @('api', "repos/$repo"))) { Note "X $repo not found (or no access with the GitHub CLI's account)" }
-        else { break }
+    $grouped = Test-Grouped
+    # The branch that deploys to this environment on every push (written into the workflows' routing); the GitHub
+    # environment then only accepts deployments from it. $Repo '' asks it without looking at a repository.
+    function Read-DeployBranch([string]$Repo, [string]$Question, [string]$Default, [string]$Answer) {
+        while ($true) {
+            $b = Ask $Question $Default
+            # Production deploys from its branch only: with manual runs any branch could deploy there, and on GitHub
+            # plans without required reviewers the branch (protected below) is the environment's only gate.
+            if ($b -eq '-' -and $envAbbr -eq 'prod') { Note "X $ghEnv deploys from a branch only (e.g. production), not by manual runs of any branch"; if ($script:readOnly) { return $b }; continue }
+            if ($b -eq '-' -or -not $Repo -or -not $haveGh -or (Test-Gh @('api', "repos/$Repo/branches/$([uri]::EscapeDataString($b))"))) { return $b }
+            # Copied from another environment: a start can make the branch from that environment's (the same code).
+            $base = ''
+            if ($script:fromCopy -and $script:copyBranch -and $script:copyBranch -ne $b -and (Test-Gh @('api', "repos/$Repo/branches/$([uri]::EscapeDataString($script:copyBranch))"))) { $base = $script:copyBranch }
+            if ($base -and -not $script:readOnly) {
+                if (Confirm-Step "$Repo has no branch ${b}: create it from $base (the code $base deploys)?") {
+                    $sha = (Invoke-Gh @('api', "repos/$Repo/branches/$([uri]::EscapeDataString($base))") -Json).commit.sha
+                    Invoke-Gh @('api', '-X', 'POST', "repos/$Repo/git/refs", '-f', "ref=refs/heads/$b", '-f', "sha=$sha") | Out-Null
+                    Ok "branch $b created in $Repo from $base"
+                    return $b
+                }
+            }
+            if ($base) { Note "X $Repo has no branch $b yet (a start offers to create it from $base; or '-')" }
+            else { Note "X $Repo has no branch $b (create it first, or '-')" }
+            if ($script:prepared) { Stop-Answers @("${Answer}: $Repo has no branch $b (create it first, or '-')") }
+            if ($script:readOnly) { return $b }
+        }
+    }
+    $repo = ''
+    if (-not $grouped) {
+        $remote = $null
+        $r = Invoke-Native 'git' @('-C', $root, 'remote', 'get-url', 'origin')
+        if ($r.Code -eq 0 -and $r.Text -match 'github\.com[:/](.+?)(\.git)?$') { $remote = $Matches[1] }
+        while ($true) {
+            $default = $remote
+            if ($saved -and $saved.repo) { $default = $saved.repo }
+            $repo = Ask 'Repository (owner/name)' $default
+            if ($repo -notmatch '^[\w.-]+/[\w.-]+$') { Note 'X owner/name' }
+            elseif ($haveGh -and -not (Test-Gh @('api', "repos/$repo"))) { Note "X $repo not found (or no access with the GitHub CLI's account)" }
+            else { break }
+        }
     }
     $script:vals['repo'] = $repo
-    # The branch that deploys to this environment on every push (the workflows find it with
-    # infra/route.ps1); the GitHub environment then only accepts deployments from it.
-    while ($true) {
-        $default = Get-DefaultBranch $envAbbr
-        if ($saved -and $saved.branch) { $default = $saved.branch }
-        $branch = Ask "Branch that deploys to $ghEnv ('-' = manual runs only)" $default
-        # Production deploys from its branch only: with manual runs any branch could deploy there, and on GitHub
-        # plans without required reviewers the branch (protected below) is the environment's only gate.
-        if ($branch -eq '-' -and $envAbbr -eq 'prod') { Note "X $ghEnv deploys from a branch only (e.g. production), not by manual runs of any branch"; if ($script:readOnly) { break }; continue }
-        if ($branch -eq '-' -or -not $haveGh -or (Test-Gh @('api', "repos/$repo/branches/$([uri]::EscapeDataString($branch))"))) { break }
-        # Copied from another environment: a start can make the branch from that environment's (the same code).
-        $base = ''
-        if ($script:fromCopy -and $script:copyBranch -and $script:copyBranch -ne $branch -and (Test-Gh @('api', "repos/$repo/branches/$([uri]::EscapeDataString($script:copyBranch))"))) { $base = $script:copyBranch }
-        if ($base -and -not $script:readOnly) {
-            if (Confirm-Step "$repo has no branch ${branch}: create it from $base (the code $base deploys)?") {
-                $sha = (Invoke-Gh @('api', "repos/$repo/branches/$([uri]::EscapeDataString($base))") -Json).commit.sha
-                Invoke-Gh @('api', '-X', 'POST', "repos/$repo/git/refs", '-f', "ref=refs/heads/$branch", '-f', "sha=$sha") | Out-Null
-                Ok "branch $branch created from $base"
-                break
+    $default = Get-DefaultBranch $envAbbr
+    if ($saved -and $saved.branch) { $default = $saved.branch }
+    if ($grouped) {
+        # Deploy groups: each deploys from a branch of its own repository (the map's deployGroups.repo); the
+        # environment's branch is their default.
+        $branch = Read-DeployBranch '' "Branch that deploys to $ghEnv (each deploy group's default; '-' = manual runs only)" $default 'branch'
+    } else { $branch = Read-DeployBranch $repo "Branch that deploys to $ghEnv ('-' = manual runs only)" $default 'branch' }
+    $groupBranches = [ordered]@{}
+    $unreachable = @() # deploy groups' repositories the GitHub CLI's account can't reach: reported, the others go on
+    if ($grouped) {
+        foreach ($g in @(Get-SetupGroups '' $branch $saved)) {
+            $checkIn = $g.Repo
+            if ($haveGh -and -not (Test-Gh @('api', "repos/$($g.Repo)"))) {
+                Missing "deploy group $($g.Key): $($g.Repo) not found (or no access with the GitHub CLI's account): its GitHub steps can't be done"
+                $unreachable += $g.Repo
+                $checkIn = ''
             }
+            $gb = Read-DeployBranch $checkIn "Branch of $($g.Name) ($($g.Repo)) that deploys to $ghEnv" $g.Branch "deployGroups.$($g.Key).branch"
+            $groupBranches[$g.Key] = $gb
+            if ($gb -eq '-') { Note "$($g.Name): $($g.Repo), GitHub environment $ghEnv, manual runs only" } else { Note "$($g.Name): $($g.Repo), GitHub environment $ghEnv, deployed from $gb" }
         }
-        if ($base) { Note "X $repo has no branch $branch yet (a start offers to create it from $base; or '-')" }
-        else { Note "X $repo has no branch $branch (create it first, or '-')" }
-        if ($script:prepared) { Stop-Answers @("branch: $repo has no branch $branch (create it first, or '-')") }
-        if ($script:readOnly) { break }
-    }
-    if ($branch -eq '-') { Note "GitHub environment $ghEnv, manual runs only" } else { Note "GitHub environment $ghEnv, deployed from $branch" }
+    } elseif ($branch -eq '-') { Note "GitHub environment $ghEnv, manual runs only" } else { Note "GitHub environment $ghEnv, deployed from $branch" }
 
     # The answers are the next run's defaults (compared as data, so another PowerShell's JSON layout
     # doesn't count as a change).
@@ -5422,12 +5556,26 @@ function Invoke-Setup {
         budget         = $budget.Amount
         budgetEmails   = $budget.Emails
     }
+    if ($grouped) { $answers.Remove('repo') } # each deploy group's repository is in the map
     foreach ($k in $script:choices.Keys) { $answers[$k] = $script:choices[$k] }
     $answers.names = $names
     $answers.groups = $groups
-    # Kept as they are: the schema an editor checks the file with, the tenant prepared answers name, and the branch
-    # of each deploy group that doesn't deploy from the environment's (asked per group with the GitHub steps later).
-    foreach ($k in @('$schema', 'tenantId', 'deployGroups')) { if ($saved -and -not $script:fromCopy -and $saved.PSObject.Properties[$k]) { $answers[$k] = $saved.$k } }
+    # Kept as they are: the schema an editor checks the file with, and the tenant prepared answers name.
+    foreach ($k in @('$schema', 'tenantId')) { if ($saved -and -not $script:fromCopy -and $saved.PSObject.Properties[$k]) { $answers[$k] = $saved.$k } }
+    # Per deploy group: its branch when it isn't the environment's, and its app registration's client id (a start
+    # writes it; not copied to another environment). Groups no longer in the map are dropped.
+    if ($grouped) {
+        $dg = [ordered]@{}
+        foreach ($gk in $groupBranches.Keys) {
+            $entry = [ordered]@{}
+            if ($groupBranches[$gk] -ne $branch) { $entry.branch = $groupBranches[$gk] }
+            $id = ''
+            if (-not $script:fromCopy) { $id = Get-GroupAnswer $saved $gk 'clientId' }
+            if ($id) { $entry.clientId = $id }
+            if ($entry.Count) { $dg[$gk] = $entry }
+        }
+        if ($dg.Count) { $answers.deployGroups = $dg }
+    }
     $answers = Get-OrderedLike $answers $saved
 
     $newJson = ConvertTo-Json -InputObject $answers -Depth 10 -Compress
@@ -5742,243 +5890,301 @@ function Invoke-Setup {
     Head 'Budget'
     Set-Budget $budget $subscription $rgName $ghEnv
 
-    Head '2. GitHub -> Azure trust (OIDC)'
+    # Steps 2 and 3 once per deploy group: GitHub's trust is per repository and environment, so each group's
+    # repository gets its own app registration (only the roles of its own apps) and its own GitHub environment.
+    # Without deployGroups one group: the repository and the app registration of the answers, as before.
     $deployDef = $defs | Where-Object { $_.ask -eq 'name' -and $_.type -eq 'deploy' } | Select-Object -First 1
-    $deployApp = $script:res[$deployDef.key].Name
-    # By its saved client id; by its name only when none is saved and you alone own it (Resolve-EntraApp): whoever
-    # owns the registration GitHub Actions signs in as controls what it may change in Azure.
     $deployIdAnswer = Get-DeployClientIdAnswer ([string]$deployDef.key)
-    $deployFound = Resolve-EntraApp $deployApp ([string]$script:choices[$deployIdAnswer]) $deployIdAnswer
-    $entra = $deployFound.App
-    if ($deployFound.Note) { Note $deployFound.Note }
-    if ($deployFound.Problem) { Missing "app registration ${deployApp}: $($deployFound.Problem)"; Mark $deployDef.key $deployApp 'new' '' }
-    elseif ($entra) {
-        Ok "app registration $deployApp ($($entra.appId)$(if ($deployFound.Source -eq 'name') { ', by its name: you alone own it' }))"
-        Mark $deployDef.key $deployApp 'ours' ''
-        if ($deployFound.Source -eq 'id') {
-            $owners = Get-EntraOwners 'app' ([string]$entra.appId)
-            if (-not (Test-OwnedByOperator $owners)) { Missing "app registration ${deployApp}: owners $(Get-OwnersText $owners) (only you should own it)" }
-        }
-    } elseif (-not (Get-OperatorId)) { Missing "app registration ${deployApp}: made only by a signed-in user (az ad signed-in-user show), its owner"; Mark $deployDef.key $deployApp 'new' '' }
-    elseif (Confirm-Step "Create the app registration $deployApp (GitHub Actions signs in as it; you its only owner)?") {
-        $entra = Invoke-Az @('ad', 'app', 'create', '--display-name', $deployApp)
-        if (-not (Test-OwnedByOperator (Get-EntraOwners 'app' ([string]$entra.appId)))) { Invoke-Az @('ad', 'app', 'owner', 'add', '--id', [string]$entra.appId, '--owner-object-id', (Get-OperatorId)) | Out-Null }
-        Ok "app registration $deployApp created ($($entra.appId))"
-        Mark $deployDef.key $deployApp 'created' ''
-    } else { Missing "app registration $deployApp"; Mark $deployDef.key $deployApp 'new' '' }
-    if ($entra) {
-        $script:vals["$($deployDef.key).appId"] = $entra.appId
-        $script:choices[$deployIdAnswer] = [string]$entra.appId
-        Save-EnvAnswer $envFile $deployIdAnswer ([string]$entra.appId)
-    }
-
-    $principal = $null
-    $deployRefused = $false
-    if ($entra) {
-        $gate = Get-DeployPrincipal $entra $deployApp
-        $principal = $gate.Principal
-        $deployRefused = $gate.Refused
-
-        # The subject GitHub puts in its token: with immutable ids ('repo:owner@123/name@456:...') when the
-        # repository uses them (seen on the first deploy: AADSTS700213 with the name-only one), else
-        # 'repo:owner/name:...'. GitHub reports its prefix; both forms are trusted, so either works.
-        $subjects = @("repo:${repo}:environment:$ghEnv")
-        $oidc = $null
-        if ($haveGh) {
-            $oidc = Try-Gh @('api', "repos/$repo/actions/oidc/customization/sub") -Json
-            if ($oidc -and $oidc.sub_claim_prefix -and "$($oidc.sub_claim_prefix):environment:$ghEnv" -ne $subjects[0]) { $subjects += "$($oidc.sub_claim_prefix):environment:$ghEnv" }
-        } else { Note "without the GitHub CLI only the name-based subject is known; if the deploy's Azure login fails with AADSTS700213, add the subject it names here" }
-        # Trust it has besides GitHub Actions of this repository's environments (the map's, both subject forms):
-        # reported, never removed here; a client secret or certificate noted (the deploy signs in with OIDC).
-        $ourSubjects = @(foreach ($e in @($naming.environments.PSObject.Properties | ForEach-Object { [string]$_.Value } | Where-Object { $_ })) {
-                "repo:${repo}:environment:$e"
-                if ($oidc -and $oidc.sub_claim_prefix) { "$($oidc.sub_claim_prefix):environment:$e" }
-            })
-        $foreign = Get-ForeignCredentials $entra $ourSubjects
-        if ($null -eq $foreign) { Missing "${deployApp}: its federated credentials are not readable (az ad app federated-credential list --id $($entra.appId))" }
-        foreach ($fc in @($foreign)) {
-            if ($fc.Kind -eq 'federated') { Missing "${deployApp}: a $($fc.Text) - not GitHub Actions of $repo in this map's environments" }
-            else { Note "${deployApp}: has a $($fc.Text) (the deploy signs in with OIDC: is it still needed?)" }
-        }
-        $existing = @(Invoke-Az @('ad', 'app', 'federated-credential', 'list', '--id', $entra.appId)) | Where-Object { $_ }
-        for ($i = 0; $i -lt $subjects.Count; $i++) {
-            $subject = $subjects[$i]
-            $credentialName = "github-$ghEnv"
-            if ($i -gt 0) { $credentialName = "github-$ghEnv-ids" }
-            if (@($existing | Where-Object { $_.subject -eq $subject }).Count) { Ok "federated credential $subject" }
-            elseif (Confirm-Step "Trust GitHub Actions of $repo, environment $ghEnv ($subject)?") {
-                $credential = Write-TempJson 'credential.json' ([ordered]@{ name = $credentialName; issuer = 'https://token.actions.githubusercontent.com'; subject = $subject; audiences = @('api://AzureADTokenExchange') })
-                Invoke-Az @('ad', 'app', 'federated-credential', 'create', '--id', $entra.appId, '--parameters', "@$credential") | Out-Null
-                Ok "federated credential $subject created"
-            } else { Missing "federated credential $subject" }
-        }
-    } else {
-        # Its app registration comes in this start: what follows it, for the plan.
-        Add-PlanAction "Create the service principal of $deployApp and trust GitHub Actions of $repo, environment $ghEnv (repo:${repo}:environment:$ghEnv)"
-    }
-
-    # The role GitHub Actions' app registration needs on each app it deploys (the map's deployRoles).
-    # An app (App Service, Container App: Website Contributor, Container Apps Contributor) or what it deploys into
-    # (a container registry: AcrPush), each at its own scope only.
-    foreach ($deployRole in @($map.github.deployRoles | Where-Object { $_ })) {
-        $roleTargetId = Get-ResourceId ([string]$deployRole.resource)
-        $roleTargetName = $script:res[$deployRole.resource].Name
-        if (-not ($principal -and $roleTargetId)) {
-            if ($roleTargetName) { Add-PlanAction "Let $deployApp deploy to $roleTargetName ($($deployRole.role)), once both exist" }
-            continue
-        }
-        $role = [string]$deployRole.role
-        if (@(Invoke-Az @('role', 'assignment', 'list', '--assignee', $principal.id, '--scope', $roleTargetId, '--role', $role)) | Where-Object { $_ }) { Ok "$role on $roleTargetName" }
-        elseif (Confirm-Step "Let $deployApp deploy to $roleTargetName ($role)?") {
-            Invoke-Az @('role', 'assignment', 'create', '--assignee-object-id', $principal.id, '--assignee-principal-type', 'ServicePrincipal', '--role', $role, '--scope', $roleTargetId) | Out-Null
-            Ok "$role on $roleTargetName assigned"
-        } else { Missing "$role on $roleTargetName" }
-    }
-
-    # The deploys that run migrations: the app registration's database user (it changes the schema).
     $migrating = @(Get-MigratingDeploys)
-    if ($migrating.Count -and -not $entra -and -not $deployRefused) {
-        foreach ($dbKey in @($migrating | ForEach-Object { $_.Database } | Select-Object -Unique)) { Add-PlanAction "Create the database user $deployApp in $($script:res[$dbKey].Name) (db_ddladmin, db_datareader, db_datawriter: GitHub Actions runs the migrations as it), once the app registration exists" }
+    $setupGroups = @(Get-SetupGroups $repo $branch $saved)
+    foreach ($sg in $setupGroups) {
+        if ($sg.Key) { $sg.Branch = $groupBranches[$sg.Key] }
+        if ($script:fromCopy) { $sg.ClientId = '' } # another environment's registration is not this one's
     }
-    if ($migrating.Count -and $entra -and -not $deployRefused) {
-        try { foreach ($dbKey in @($migrating | ForEach-Object { $_.Database } | Select-Object -Unique)) { Grant-DeployDatabaseUser $dbKey $deployApp $entra.appId } }
-        finally { Close-SqlFirewall }
+    $ghGroups = @() # what each group's GitHub environment gets, for the steps by hand
+    # The registration of the setup before deploy groups (<deploy key>ClientId): no group uses it any more.
+    if ($grouped -and $script:choices[$deployIdAnswer]) {
+        Note "the app registration $($script:res[$deployDef.key].Name) ($($script:choices[$deployIdAnswer])) of the setup before deploy groups is used by no group: once every group deploys with its own, delete it (az ad app delete --id $($script:choices[$deployIdAnswer])) and take $deployIdAnswer out of infra/environments/$envAbbr.json"
     }
-    # The bundle runs on GitHub's runner (in Azure): a server shared from another group (or imported) doesn't
-    # get main.bicep's AllowAllWindowsAzureIps rule, so it is checked here.
-    foreach ($serverKey in @($migrating | ForEach-Object { $_.Server } | Select-Object -Unique)) {
-        $sres = $script:res[$serverKey]
-        if (-not $sres -or -not $sres.Name -or -not $sres.Group) { continue }
-        $rule = Try-Az @('sql', 'server', 'firewall-rule', 'list', '-g', $sres.Group, '-s', $sres.Name)
-        if (@($rule | Where-Object { $_ -and $_.startIpAddress -eq '0.0.0.0' -and $_.endIpAddress -eq '0.0.0.0' }).Count) { Ok "$($sres.Name) lets Azure services through (the migrations from GitHub's runners)" }
-        else { Missing "$($sres.Name) (shared from $($sres.Group)) doesn't let Azure services through: the migrations from GitHub's runners can't reach it (az sql server firewall-rule create -g $($sres.Group) -s $($sres.Name) -n AllowAllWindowsAzureIps --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0)" }
-    }
+    foreach ($sg in $setupGroups) {
+        $gRepo = $sg.Repo
+        $gBranch = $sg.Branch
+        $of = ''
+        if ($sg.Key) { $of = " - $($sg.Name)" }
+        $gMigrating = @($migrating | Where-Object { -not $sg.Key -or @($sg.Apps) -contains $_.App })
+        $signsIn = Test-GroupSignsIn $sg $migrating
+        $deployApp = Get-GroupDeployName ([string]$script:res[$deployDef.key].Name) $sg.Key
+        $entra = $null
+        $principal = $null
+        $deployRefused = $false
+        [void]$script:vals.Remove("$($deployDef.key).appId")
 
-    Head "3. GitHub environment $ghEnv"
-    $vars = [ordered]@{}
-    foreach ($p in $map.github.variables.PSObject.Properties) { $vars[$p.Name] = Expand $p.Value }
-    # The connection string each migrating deploy uses (an environment secret of the same name wins in the workflow).
-    foreach ($md in $migrating) { $vars[$md.Variable] = Expand $md.Connection }
-    # Each Static Web App's deployment token, as a secret of the GitHub environment (the map's tokenSecrets).
-    $tokens = @(foreach ($t in @($map.github.tokenSecrets)) {
-            $app = $script:res[$t.resource]
-            $value = $null
-            if ($script:apps[$t.resource]) {
-                $secrets = Try-Az @('staticwebapp', 'secrets', 'list', '-g', $rgName, '-n', $app.Name)
-                if ($secrets) { $value = $secrets.properties.apiKey }
-            }
-            [pscustomobject]@{ Name = [string]$t.name; App = $app.Name; Existed = [bool]$app.Found; Token = $value }
-        })
-    if ($haveGh) {
-        $haveEnv = Test-Gh @('api', "repos/$repo/environments/$ghEnv")
-        if ($haveEnv) { Ok "environment $ghEnv" }
-        elseif (Confirm-Step "Create the GitHub environment ${ghEnv}?") {
-            Invoke-Gh @('api', '-X', 'PUT', "repos/$repo/environments/$ghEnv") | Out-Null
-            $haveEnv = $true
-            Ok "environment $ghEnv created"
-        } else { Missing "GitHub environment $ghEnv" }
-        if ($haveEnv) {
-            # Deployment branches: only the environment's branch, or any branch for manual-only environments.
-            $envInfo = Try-Gh @('api', "repos/$repo/environments/$ghEnv") -Json
-            $policyList = Try-Gh @('api', "repos/$repo/environments/$ghEnv/deployment-branch-policies") -Json
-            $policies = @()
-            if ($policyList) { $policies = @($policyList.branch_policies | Where-Object { $_ }) }
-            $policyNames = @($policies | ForEach-Object { $_.name })
-            $custom = $envInfo -and $envInfo.deployment_branch_policy -and $envInfo.deployment_branch_policy.custom_branch_policies
-            if ($branch -eq '-') {
-                if (-not ($envInfo -and $envInfo.deployment_branch_policy)) { Ok "${ghEnv}: any branch can deploy (manual runs)" }
-                elseif (Confirm-Step "Let any branch deploy to $ghEnv (now: $($policyNames -join ', '))?") {
-                    Invoke-Gh @('api', '-X', 'PUT', "repos/$repo/environments/$ghEnv", '--input', (Write-TempJson 'env.json' @{ deployment_branch_policy = $null })) | Out-Null
-                    Ok "${ghEnv}: any branch can deploy"
-                } else { Missing "${ghEnv}: deployment branches" }
-            } elseif ($custom -and $policyNames.Count -eq 1 -and $policyNames[0] -eq $branch) { Ok "${ghEnv}: deployed only from $branch" }
-            elseif (Confirm-Step "Allow only $branch to deploy to $ghEnv$(if ($policyNames.Count) { " (now: $($policyNames -join ', '))" })?") {
-                Invoke-Gh @('api', '-X', 'PUT', "repos/$repo/environments/$ghEnv", '--input', (Write-TempJson 'env.json' @{ deployment_branch_policy = @{ protected_branches = $false; custom_branch_policies = $true } })) | Out-Null
-                foreach ($p in $policies) { if ($p.name -ne $branch) { Invoke-Gh @('api', '-X', 'DELETE', "repos/$repo/environments/$ghEnv/deployment-branch-policies/$($p.id)") | Out-Null } }
-                if ($policyNames -notcontains $branch) { Invoke-Gh @('api', '-X', 'POST', "repos/$repo/environments/$ghEnv/deployment-branch-policies", '-f', "name=$branch", '-f', 'type=branch') | Out-Null }
-                Ok "${ghEnv}: deployed only from $branch"
-            } else { Missing "${ghEnv}: deployment branch $branch" }
-
-            # The deploy branch itself: changed only through a reviewed pull request, no force-push, no
-            # deletion (a repository ruleset, or classic branch protection made by hand). Without it, anyone who
-            # can push could push to it and deploy their code and migrations.
-            if ($branch -ne '-') {
-                $rules = @(Try-Gh @('api', "repos/$repo/rules/branches/$([uri]::EscapeDataString($branch))") -Json | Where-Object { $_ })
-                $classic = Test-Gh @('api', "repos/$repo/branches/$([uri]::EscapeDataString($branch))/protection")
-                if ($classic -or @($rules | Where-Object { $_.type -eq 'pull_request' }).Count) { Ok "${branch}: protected (changes through pull requests)" }
-                elseif (Confirm-Step "Protect $branch with a ruleset (a reviewed pull request for every change, no force-push or deletion; the repository's admins may bypass it)?" -DefaultNo:($envAbbr -ne 'prod')) {
-                    $ruleset = [ordered]@{
-                        name        = "deploy branch $branch"
-                        target      = 'branch'
-                        enforcement = 'active'
-                        conditions  = @{ ref_name = @{ include = @("refs/heads/$branch"); exclude = @() } }
-                        # The admins (role 5) may bypass it: a team of one can still merge its own pull requests.
-                        bypass_actors = @(@{ actor_id = 5; actor_type = 'RepositoryRole'; bypass_mode = 'always' })
-                        rules       = @(
-                            @{ type = 'deletion' },
-                            @{ type = 'non_fast_forward' },
-                            @{ type = 'pull_request'; parameters = [ordered]@{ required_approving_review_count = 1; dismiss_stale_reviews_on_push = $true; require_code_owner_review = $false; require_last_push_approval = $true; required_review_thread_resolution = $false } }
-                        )
-                    }
-                    # GitHub may refuse it (rulesets of a private repository need a paid plan): reported, the run goes on.
-                    try {
-                        Invoke-Gh @('api', '-X', 'POST', "repos/$repo/rulesets", '--input', (Write-TempJson 'ruleset.json' $ruleset)) | Out-Null
-                        Ok "${branch}: protected by the ruleset 'deploy branch $branch'"
-                    } catch { Missing "${branch}: GitHub refused the ruleset ($($_.Exception.Message)); protect it by hand (Settings -> Rules)" }
-                } else { Missing "${branch}: not protected (anyone who can push to it deploys to $ghEnv)" }
-            }
-
-            $have = @{}
-            foreach ($v in @(Try-Gh @('variable', 'list', '--repo', $repo, '--env', $ghEnv, '--json', 'name,value') -Json)) { if ($v) { $have[$v.name] = $v.value } }
-            foreach ($name in $vars.Keys) {
-                $value = $vars[$name]
-                if (-not $value) { Missing "${name}: no value yet" }
-                elseif ($have[$name] -eq $value) { Ok "$name = $value" }
-                elseif (Confirm-Step "Set $name = $value$(if ($have[$name]) { " (now $($have[$name]))" })?") {
-                    Invoke-Gh @('variable', 'set', $name, '--repo', $repo, '--env', $ghEnv, '--body', $value) | Out-Null
-                    Ok "$name = $value set"
-                } else { Missing $name }
-            }
-
-            # A secret can't be read back: set when missing or when the web app is new (a new token), else
-            # kept (-RefreshToken sets it again, e.g. after resetting the token in the portal).
-            $envSecrets = @(Try-Gh @('secret', 'list', '--repo', $repo, '--env', $ghEnv, '--json', 'name') -Json)
-            foreach ($t in $tokens) {
-                $present = [bool](@($envSecrets | Where-Object { $_ -and $_.name -eq $t.Name }).Count)
-                if (-not $t.Token) { Missing "$($t.Name): the static web app comes first" }
-                elseif ($present -and $t.Existed -and -not $RefreshToken) { Ok "$($t.Name) (present)" }
-                else {
-                    $verb = 'Set'
-                    if ($present) { $verb = 'Replace' }
-                    $why = ''
-                    if ($present -and -not $t.Existed) { $why = ' (the Static Web App is new)' }
-                    if (Confirm-Step "$verb $($t.Name) from $($t.App)$($why)?") {
-                        Invoke-Gh @('secret', 'set', $t.Name, '--repo', $repo, '--env', $ghEnv, '--body', $t.Token) | Out-Null
-                        Ok "$($t.Name) set"
-                    } else { Missing $t.Name }
+        Head "2. GitHub -> Azure trust (OIDC)$of"
+        if (-not $signsIn) { Note "$($sg.Name) ($gRepo): no app registration, its apps deploy with their deployment tokens" }
+        else {
+            # By its saved client id; by its name only when none is saved and you alone own it (Resolve-EntraApp): whoever
+            # owns the registration GitHub Actions signs in as controls what it may change in Azure.
+            $idAnswer = $deployIdAnswer
+            $clientId = [string]$script:choices[$deployIdAnswer]
+            if ($sg.Key) { $idAnswer = "deployGroups.$($sg.Key).clientId"; $clientId = $sg.ClientId }
+            $deployFound = Resolve-EntraApp $deployApp $clientId $idAnswer
+            $entra = $deployFound.App
+            if ($deployFound.Note) { Note $deployFound.Note }
+            if ($deployFound.Problem) { Missing "app registration ${deployApp}: $($deployFound.Problem)"; Mark $deployDef.key $deployApp 'new' '' }
+            elseif ($entra) {
+                Ok "app registration $deployApp ($($entra.appId)$(if ($deployFound.Source -eq 'name') { ', by its name: you alone own it' }))"
+                Mark $deployDef.key $deployApp 'ours' ''
+                if ($deployFound.Source -eq 'id') {
+                    $owners = Get-EntraOwners 'app' ([string]$entra.appId)
+                    if (-not (Test-OwnedByOperator $owners)) { Missing "app registration ${deployApp}: owners $(Get-OwnersText $owners) (only you should own it)" }
+                }
+            } elseif (-not (Get-OperatorId)) { Missing "app registration ${deployApp}: made only by a signed-in user (az ad signed-in-user show), its owner"; Mark $deployDef.key $deployApp 'new' '' }
+            elseif (Confirm-Step "Create the app registration $deployApp (GitHub Actions of $gRepo signs in as it; you its only owner)?") {
+                $entra = Invoke-Az @('ad', 'app', 'create', '--display-name', $deployApp)
+                if (-not (Test-OwnedByOperator (Get-EntraOwners 'app' ([string]$entra.appId)))) { Invoke-Az @('ad', 'app', 'owner', 'add', '--id', [string]$entra.appId, '--owner-object-id', (Get-OperatorId)) | Out-Null }
+                Ok "app registration $deployApp created ($($entra.appId))"
+                Mark $deployDef.key $deployApp 'created' ''
+            } else { Missing "app registration $deployApp"; Mark $deployDef.key $deployApp 'new' '' }
+            if ($entra) {
+                $script:vals["$($deployDef.key).appId"] = $entra.appId
+                if ($sg.Key) {
+                    $sg.ClientId = [string]$entra.appId
+                    Save-GroupAnswer $envFile $sg.Key 'clientId' ([string]$entra.appId)
+                } else {
+                    $script:choices[$deployIdAnswer] = [string]$entra.appId
+                    Save-EnvAnswer $envFile $deployIdAnswer ([string]$entra.appId)
                 }
             }
+
+            if ($entra) {
+                $gate = Get-DeployPrincipal $entra $deployApp
+                $principal = $gate.Principal
+                $deployRefused = $gate.Refused
+
+                # The subject GitHub puts in its token: with immutable ids ('repo:owner@123/name@456:...') when the
+                # repository uses them (seen on the first deploy: AADSTS700213 with the name-only one), else
+                # 'repo:owner/name:...'. GitHub reports its prefix; both forms are trusted, so either works.
+                $subjects = @("repo:${gRepo}:environment:$ghEnv")
+                $oidc = $null
+                if ($haveGh) {
+                    $oidc = Try-Gh @('api', "repos/$gRepo/actions/oidc/customization/sub") -Json
+                    if ($oidc -and $oidc.sub_claim_prefix -and "$($oidc.sub_claim_prefix):environment:$ghEnv" -ne $subjects[0]) { $subjects += "$($oidc.sub_claim_prefix):environment:$ghEnv" }
+                } else { Note "without the GitHub CLI only the name-based subject is known; if the deploy's Azure login fails with AADSTS700213, add the subject it names here" }
+                # Trust it has besides GitHub Actions of this repository's environments (the map's, both subject forms):
+                # reported, never removed here; a client secret or certificate noted (the deploy signs in with OIDC).
+                $ourSubjects = @(foreach ($e in @($naming.environments.PSObject.Properties | ForEach-Object { [string]$_.Value } | Where-Object { $_ })) {
+                        "repo:${gRepo}:environment:$e"
+                        if ($oidc -and $oidc.sub_claim_prefix) { "$($oidc.sub_claim_prefix):environment:$e" }
+                    })
+                $foreign = Get-ForeignCredentials $entra $ourSubjects
+                if ($null -eq $foreign) { Missing "${deployApp}: its federated credentials are not readable (az ad app federated-credential list --id $($entra.appId))" }
+                foreach ($fc in @($foreign)) {
+                    if ($fc.Kind -eq 'federated') { Missing "${deployApp}: a $($fc.Text) - not GitHub Actions of $gRepo in this map's environments" }
+                    else { Note "${deployApp}: has a $($fc.Text) (the deploy signs in with OIDC: is it still needed?)" }
+                }
+                $existing = @(Invoke-Az @('ad', 'app', 'federated-credential', 'list', '--id', $entra.appId)) | Where-Object { $_ }
+                for ($i = 0; $i -lt $subjects.Count; $i++) {
+                    $subject = $subjects[$i]
+                    $credentialName = "github-$ghEnv"
+                    if ($i -gt 0) { $credentialName = "github-$ghEnv-ids" }
+                    if (@($existing | Where-Object { $_.subject -eq $subject }).Count) { Ok "federated credential $subject" }
+                    elseif (Confirm-Step "Trust GitHub Actions of $gRepo, environment $ghEnv ($subject)?") {
+                        $credential = Write-TempJson 'credential.json' ([ordered]@{ name = $credentialName; issuer = 'https://token.actions.githubusercontent.com'; subject = $subject; audiences = @('api://AzureADTokenExchange') })
+                        Invoke-Az @('ad', 'app', 'federated-credential', 'create', '--id', $entra.appId, '--parameters', "@$credential") | Out-Null
+                        Ok "federated credential $subject created"
+                    } else { Missing "federated credential $subject" }
+                }
+            } else {
+                # Its app registration comes in this start: what follows it, for the plan.
+                Add-PlanAction "Create the service principal of $deployApp and trust GitHub Actions of $gRepo, environment $ghEnv (repo:${gRepo}:environment:$ghEnv)"
+            }
+
+            # The role GitHub Actions' app registration needs on each app it deploys (the map's deployRoles): an app
+            # (App Service, Container App: Website Contributor, Container Apps Contributor) or what it deploys into
+            # (a container registry: AcrPush), each at its own scope only; in a deploy group only its own apps'.
+            foreach ($deployRole in @(Get-GroupRoles $sg)) {
+                $roleTargetId = Get-ResourceId ([string]$deployRole.resource)
+                $roleTargetName = $script:res[$deployRole.resource].Name
+                if (-not ($principal -and $roleTargetId)) {
+                    if ($roleTargetName) { Add-PlanAction "Let $deployApp deploy to $roleTargetName ($($deployRole.role)), once both exist" }
+                    continue
+                }
+                $role = [string]$deployRole.role
+                if (@(Invoke-Az @('role', 'assignment', 'list', '--assignee', $principal.id, '--scope', $roleTargetId, '--role', $role)) | Where-Object { $_ }) { Ok "$role on $roleTargetName" }
+                elseif (Confirm-Step "Let $deployApp deploy to $roleTargetName ($role)?") {
+                    Invoke-Az @('role', 'assignment', 'create', '--assignee-object-id', $principal.id, '--assignee-principal-type', 'ServicePrincipal', '--role', $role, '--scope', $roleTargetId) | Out-Null
+                    Ok "$role on $roleTargetName assigned"
+                } else { Missing "$role on $roleTargetName" }
+            }
+
+            # The deploys that run migrations: the app registration's database user (it changes the schema).
+            if ($gMigrating.Count -and -not $entra -and -not $deployRefused) {
+                foreach ($dbKey in @($gMigrating | ForEach-Object { $_.Database } | Select-Object -Unique)) { Add-PlanAction "Create the database user $deployApp in $($script:res[$dbKey].Name) (db_ddladmin, db_datareader, db_datawriter: GitHub Actions runs the migrations as it), once the app registration exists" }
+            }
+            if ($gMigrating.Count -and $entra -and -not $deployRefused) {
+                try { foreach ($dbKey in @($gMigrating | ForEach-Object { $_.Database } | Select-Object -Unique)) { Grant-DeployDatabaseUser $dbKey $deployApp $entra.appId } }
+                finally { Close-SqlFirewall }
+            }
+            # The bundle runs on GitHub's runner (in Azure): a server shared from another group (or imported) doesn't
+            # get main.bicep's AllowAllWindowsAzureIps rule, so it is checked here.
+            foreach ($serverKey in @($gMigrating | ForEach-Object { $_.Server } | Select-Object -Unique)) {
+                $sres = $script:res[$serverKey]
+                if (-not $sres -or -not $sres.Name -or -not $sres.Group) { continue }
+                $rule = Try-Az @('sql', 'server', 'firewall-rule', 'list', '-g', $sres.Group, '-s', $sres.Name)
+                if (@($rule | Where-Object { $_ -and $_.startIpAddress -eq '0.0.0.0' -and $_.endIpAddress -eq '0.0.0.0' }).Count) { Ok "$($sres.Name) lets Azure services through (the migrations from GitHub's runners)" }
+                else { Missing "$($sres.Name) (shared from $($sres.Group)) doesn't let Azure services through: the migrations from GitHub's runners can't reach it (az sql server firewall-rule create -g $($sres.Group) -s $($sres.Name) -n AllowAllWindowsAzureIps --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0)" }
+            }
+        }
+
+        Head "3. GitHub environment $ghEnv$of"
+        $vars = [ordered]@{}
+        $groupVars = Get-GroupVariables $sg $signsIn
+        foreach ($name in $groupVars.Keys) { $vars[$name] = Expand $groupVars[$name] }
+        # The connection string each migrating deploy uses (an environment secret of the same name wins in the workflow).
+        foreach ($md in $gMigrating) { $vars[$md.Variable] = Expand $md.Connection }
+        # Each Static Web App's deployment token, as a secret of the GitHub environment (the map's tokenSecrets).
+        $tokens = @(foreach ($t in @($map.github.tokenSecrets | Where-Object { $_ -and (-not $sg.Key -or @($sg.Apps) -contains [string]$_.resource) })) {
+                $app = $script:res[$t.resource]
+                $value = $null
+                if ($script:apps[$t.resource]) {
+                    $secrets = Try-Az @('staticwebapp', 'secrets', 'list', '-g', $rgName, '-n', $app.Name)
+                    if ($secrets) { $value = $secrets.properties.apiKey }
+                }
+                [pscustomobject]@{ Name = [string]$t.name; App = $app.Name; Existed = [bool]$app.Found; Token = $value }
+            })
+        $ghGroups += [pscustomobject]@{ Group = $sg; Vars = $vars; Tokens = $tokens }
+        if ($haveGh -and $unreachable -contains $gRepo) { Missing "GitHub environment $ghEnv of ${gRepo}: not reachable with the GitHub CLI's account (gh auth status; access to the repository)" }
+        elseif ($haveGh) {
+            $haveEnv = Test-Gh @('api', "repos/$gRepo/environments/$ghEnv")
+            if ($haveEnv) { Ok "environment $ghEnv of $gRepo" }
+            elseif (Confirm-Step "Create the GitHub environment $ghEnv in ${gRepo}?") {
+                Invoke-Gh @('api', '-X', 'PUT', "repos/$gRepo/environments/$ghEnv") | Out-Null
+                $haveEnv = $true
+                Ok "environment $ghEnv of $gRepo created"
+            } else { Missing "GitHub environment $ghEnv of $gRepo" }
+            if ($haveEnv) {
+                # Deployment branches: only the environment's branch, or any branch for manual-only environments.
+                $envInfo = Try-Gh @('api', "repos/$gRepo/environments/$ghEnv") -Json
+                $policyList = Try-Gh @('api', "repos/$gRepo/environments/$ghEnv/deployment-branch-policies") -Json
+                $policies = @()
+                if ($policyList) { $policies = @($policyList.branch_policies | Where-Object { $_ }) }
+                $policyNames = @($policies | ForEach-Object { $_.name })
+                $custom = $envInfo -and $envInfo.deployment_branch_policy -and $envInfo.deployment_branch_policy.custom_branch_policies
+                if ($gBranch -eq '-') {
+                    if (-not ($envInfo -and $envInfo.deployment_branch_policy)) { Ok "${ghEnv}: any branch can deploy (manual runs)" }
+                    elseif (Confirm-Step "Let any branch of $gRepo deploy to $ghEnv (now: $($policyNames -join ', '))?") {
+                        Invoke-Gh @('api', '-X', 'PUT', "repos/$gRepo/environments/$ghEnv", '--input', (Write-TempJson 'env.json' @{ deployment_branch_policy = $null })) | Out-Null
+                        Ok "${ghEnv}: any branch can deploy"
+                    } else { Missing "${ghEnv}: deployment branches" }
+                } elseif ($custom -and $policyNames.Count -eq 1 -and $policyNames[0] -eq $gBranch) { Ok "${ghEnv}: deployed only from $gBranch" }
+                elseif (Confirm-Step "Allow only $gBranch of $gRepo to deploy to $ghEnv$(if ($policyNames.Count) { " (now: $($policyNames -join ', '))" })?") {
+                    Invoke-Gh @('api', '-X', 'PUT', "repos/$gRepo/environments/$ghEnv", '--input', (Write-TempJson 'env.json' @{ deployment_branch_policy = @{ protected_branches = $false; custom_branch_policies = $true } })) | Out-Null
+                    foreach ($p in $policies) { if ($p.name -ne $gBranch) { Invoke-Gh @('api', '-X', 'DELETE', "repos/$gRepo/environments/$ghEnv/deployment-branch-policies/$($p.id)") | Out-Null } }
+                    if ($policyNames -notcontains $gBranch) { Invoke-Gh @('api', '-X', 'POST', "repos/$gRepo/environments/$ghEnv/deployment-branch-policies", '-f', "name=$gBranch", '-f', 'type=branch') | Out-Null }
+                    Ok "${ghEnv}: deployed only from $gBranch"
+                } else { Missing "${ghEnv}: deployment branch $gBranch" }
+
+                # The deploy branch itself: changed only through a reviewed pull request, no force-push, no
+                # deletion (a repository ruleset, or classic branch protection made by hand). Without it, anyone who
+                # can push could push to it and deploy their code and migrations.
+                if ($gBranch -ne '-') {
+                    $rules = @(Try-Gh @('api', "repos/$gRepo/rules/branches/$([uri]::EscapeDataString($gBranch))") -Json | Where-Object { $_ })
+                    $classic = Test-Gh @('api', "repos/$gRepo/branches/$([uri]::EscapeDataString($gBranch))/protection")
+                    if ($classic -or @($rules | Where-Object { $_.type -eq 'pull_request' }).Count) { Ok "${gBranch}: protected (changes through pull requests)" }
+                    elseif (Confirm-Step "Protect $gBranch of $gRepo with a ruleset (a reviewed pull request for every change, no force-push or deletion; the repository's admins may bypass it)?" -DefaultNo:($envAbbr -ne 'prod')) {
+                        $ruleset = [ordered]@{
+                            name        = "deploy branch $gBranch"
+                            target      = 'branch'
+                            enforcement = 'active'
+                            conditions  = @{ ref_name = @{ include = @("refs/heads/$gBranch"); exclude = @() } }
+                            # The admins (role 5) may bypass it: a team of one can still merge its own pull requests.
+                            bypass_actors = @(@{ actor_id = 5; actor_type = 'RepositoryRole'; bypass_mode = 'always' })
+                            rules       = @(
+                                @{ type = 'deletion' },
+                                @{ type = 'non_fast_forward' },
+                                @{ type = 'pull_request'; parameters = [ordered]@{ required_approving_review_count = 1; dismiss_stale_reviews_on_push = $true; require_code_owner_review = $false; require_last_push_approval = $true; required_review_thread_resolution = $false } }
+                            )
+                        }
+                        # GitHub may refuse it (rulesets of a private repository need a paid plan): reported, the run goes on.
+                        try {
+                            Invoke-Gh @('api', '-X', 'POST', "repos/$gRepo/rulesets", '--input', (Write-TempJson 'ruleset.json' $ruleset)) | Out-Null
+                            Ok "${gBranch}: protected by the ruleset 'deploy branch $gBranch'"
+                        } catch { Missing "${gBranch}: GitHub refused the ruleset ($($_.Exception.Message)); protect it by hand (Settings -> Rules)" }
+                    } else { Missing "${gBranch}: not protected (anyone who can push to it deploys to $ghEnv)" }
+                }
+
+                $have = @{}
+                foreach ($v in @(Try-Gh @('variable', 'list', '--repo', $gRepo, '--env', $ghEnv, '--json', 'name,value') -Json)) { if ($v) { $have[$v.name] = $v.value } }
+                foreach ($name in $vars.Keys) {
+                    $value = $vars[$name]
+                    if (-not $value) { Missing "${name}: no value yet" }
+                    elseif ($have[$name] -eq $value) { Ok "$name = $value" }
+                    elseif (Confirm-Step "Set $name = $value$(if ($have[$name]) { " (now $($have[$name]))" })?") {
+                        Invoke-Gh @('variable', 'set', $name, '--repo', $gRepo, '--env', $ghEnv, '--body', $value) | Out-Null
+                        Ok "$name = $value set"
+                    } else { Missing $name }
+                }
+
+                # A secret can't be read back: set when missing or when the web app is new (a new token), else
+                # kept (-RefreshToken sets it again, e.g. after resetting the token in the portal).
+                $envSecrets = @(Try-Gh @('secret', 'list', '--repo', $gRepo, '--env', $ghEnv, '--json', 'name') -Json)
+                foreach ($t in $tokens) {
+                    $present = [bool](@($envSecrets | Where-Object { $_ -and $_.name -eq $t.Name }).Count)
+                    if (-not $t.Token) { Missing "$($t.Name): the static web app comes first" }
+                    elseif ($present -and $t.Existed -and -not $RefreshToken) { Ok "$($t.Name) (present)" }
+                    else {
+                        $verb = 'Set'
+                        if ($present) { $verb = 'Replace' }
+                        $why = ''
+                        if ($present -and -not $t.Existed) { $why = ' (the Static Web App is new)' }
+                        if (Confirm-Step "$verb $($t.Name) from $($t.App)$($why)?") {
+                            Invoke-Gh @('secret', 'set', $t.Name, '--repo', $gRepo, '--env', $ghEnv, '--body', $t.Token) | Out-Null
+                            Ok "$($t.Name) set"
+                        } else { Missing $t.Name }
+                    }
+                }
+
+                # A deploy group's workflows on its deploy branch: the ones generate.ps1 made (read from GitHub, so
+                # a repository that isn't checked out here is checked too). A difference deploys other steps.
+                if ($sg.Key -and $gBranch -ne '-') {
+                    $gDef = @($map.deployGroups | Where-Object { $_ -and [string]$_.key -eq $sg.Key })[0]
+                    $gDir = Join-Path $root ([string]$gDef.folder)
+                    $files = @($defs | Where-Object { $_.deploy -and $_.deploy.workflow -and @($sg.Apps) -contains [string]$_.key } | ForEach-Object { [string]$_.deploy.workflow }) + "deploy-$($sg.Key).yml"
+                    $stale = @()
+                    foreach ($f in $files) {
+                        $local = Join-Path $gDir ".github\workflows\$f"
+                        if (-not (Test-Path $local)) { continue }
+                        $remoteFile = Try-Gh @('api', "repos/$gRepo/contents/.github/workflows/$($f)?ref=$([uri]::EscapeDataString($gBranch))") -Json
+                        $text = ''
+                        if ($remoteFile -and $remoteFile.content) { $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(([string]$remoteFile.content) -replace '\s', '')) }
+                        $mine = [IO.File]::ReadAllText($local)
+                        if (-not $text -or ($text -replace "`r`n", "`n").TrimStart([char]0xFEFF) -cne ($mine -replace "`r`n", "`n").TrimStart([char]0xFEFF)) { $stale += $f }
+                    }
+                    if ($stale.Count) { Missing "$gRepo ${gBranch}: $($stale -join ', ') not as generate.ps1 makes them (commit them in $($gDef.folder) and merge them into $gBranch)" }
+                    else { Ok "${gBranch}: the workflows generate.ps1 makes" }
+                }
+            } else {
+                # The environment comes in this start: what follows it, for the plan.
+                $policyText = 'any branch can deploy (manual runs)'
+                if ($gBranch -ne '-') { $policyText = "only $gBranch deploys (and $gBranch protected by a ruleset$(if ($envAbbr -ne 'prod') { ', asked' }))" }
+                Add-PlanAction "GitHub environment $ghEnv of ${gRepo}: $policyText; variables $((@($vars.Keys)) -join ', ')$(if (@($tokens).Count) { "; secrets $((@($tokens | ForEach-Object { $_.Name })) -join ', ')" })"
+            }
         } else {
-            # The environment comes in this start: what follows it, for the plan.
-            $policyText = 'any branch can deploy (manual runs)'
-            if ($branch -ne '-') { $policyText = "only $branch deploys (and $branch protected by a ruleset$(if ($envAbbr -ne 'prod') { ', asked' }))" }
-            Add-PlanAction "GitHub environment ${ghEnv}: $policyText; variables $((@($vars.Keys)) -join ', ')$(if (@($tokens).Count) { "; secrets $((@($tokens | ForEach-Object { $_.Name })) -join ', ')" })"
+            Note 'The GitHub CLI is not installed or not signed in (winget install GitHub.cli, gh auth login, then run'
+            Note "this again to set and check them), so by hand: an environment named $ghEnv"
+            Note "(https://github.com/$gRepo/settings/environments)$(if ($vars.Count) { ' with these variables:' } else { ', no variables' })"
+            foreach ($name in $vars.Keys) {
+                $value = $vars[$name]
+                if (-not $value) { $value = '(after step 2)' }
+                Note ("  {0,-22} {1}" -f $name, $value)
+            }
+            if ($gBranch -ne '-') { Note "deployment branches: selected branches, only $gBranch" }
+            foreach ($t in $tokens) {
+                if ($t.Token) { Note "and the secret $($t.Name) = az staticwebapp secrets list -g $rgName -n $($t.App) --query properties.apiKey" }
+                else { Note "and the secret $($t.Name) (after step 1)" }
+            }
+            Missing "GitHub environment $ghEnv of $gRepo not checked (no GitHub CLI)"
         }
-    } else {
-        Note 'The GitHub CLI is not installed or not signed in (winget install GitHub.cli, gh auth login, then run'
-        Note "this again to set and check them), so by hand: an environment named $ghEnv"
-        Note "(https://github.com/$repo/settings/environments) with these variables:"
-        foreach ($name in $vars.Keys) {
-            $value = $vars[$name]
-            if (-not $value) { $value = '(after step 2)' }
-            Note ("  {0,-22} {1}" -f $name, $value)
-        }
-        if ($branch -ne '-') { Note "deployment branches: selected branches, only $branch" }
-        foreach ($t in $tokens) {
-            if ($t.Token) { Note "and the secret $($t.Name) = az staticwebapp secrets list -g $rgName -n $($t.App) --query properties.apiKey" }
-            else { Note "and the secret $($t.Name) (after step 1)" }
-        }
-        Missing "GitHub environment $ghEnv not checked (no GitHub CLI)"
     }
 
     # A container app still on the placeholder gets its first image here, in this start: after its sign-in (step
@@ -6008,8 +6214,9 @@ function Invoke-Setup {
             }
             if ($script:readOnly) { Add-PlanAction "Give $cname its first image: run $wf with push-only, then deploy it with main.bicep"; Missing "${cname}: still the placeholder (a start runs $wf with push-only and deploys its image)"; continue }
             if (-not $haveGh -or -not $paramsFile -or $imageUnknown.Count) { Missing "${cname}: still the placeholder (run $wf with push-only, then start again)"; continue }
-            if (-not (Confirm-Step "Give $cname its first image: run $wf with push-only on $(if ($branch -ne '-') { $branch } else { 'the default branch' }) (a few minutes), then deploy it with main.bicep?")) { Missing "${cname}: still the placeholder"; continue }
-            $image = Invoke-FirstImageBuild $def $repo $branch $ghEnv
+            $ag = Get-AppSetupGroup $setupGroups ([string]$def.key)
+            if (-not (Confirm-Step "Give $cname its first image: run $wf with push-only on $(if ($ag.Branch -ne '-') { $ag.Branch } else { 'the default branch' })$(if ($ag.Key) { " of $($ag.Repo)" }) (a few minutes), then deploy it with main.bicep?")) { Missing "${cname}: still the placeholder"; continue }
+            $image = Invoke-FirstImageBuild $def $ag.Repo $ag.Branch $ghEnv
             if (-not $image) { continue }
             # Checked again right before the deploy (the build took minutes): the real image brings its secret references.
             $lack = @(Get-MissingMapSecrets $def)
@@ -6095,7 +6302,13 @@ function Invoke-Setup {
             '(step 1 lists what changes).')
     }
     $answersChanged = (Invoke-Native 'git' @('-C', $root, 'status', '--porcelain', '--', "infra/environments/$envAbbr.json")).Text
-    if ($answersChanged) {
+    if ($answersChanged -and $grouped) {
+        # The deploy groups' workflows have their routing written in: the answers only need to be kept.
+        Add-Step 'Commit the saved answers' 'git, in the project folder (its own repository)' @(
+            "git add infra/environments/$envAbbr.json",
+            "git commit -m `"Azure environment $envAbbr`"",
+            "then push it: the next run starts from it (a changed deploy branch changed the groups' workflows too: commit those in their repositories).")
+    } elseif ($answersChanged) {
         $pushTo = 'any; this environment deploys by manual runs'
         if ($branch -ne '-') { $pushTo = $branch }
         Add-Step 'Commit the saved answers' 'git, in the repository' @(
@@ -6104,19 +6317,23 @@ function Invoke-Setup {
             "then push it to the branch that deploys ($pushTo): the workflows read it to find the environment.")
     }
     if (-not $haveGh) {
-        $lines = @()
-        if ($branch -ne '-') { $lines += "Deployment branches and tags: Selected branches -> Add rule: $branch" }
-        $lines += 'Environment variables -> Add variable, for each:'
-        foreach ($name in $vars.Keys) {
-            $value = $vars[$name]
-            if (-not $value) { $value = '(after step 2 of this script: run it again)' }
-            $lines += ("  {0,-22} {1}" -f $name, $value)
+        foreach ($gg in $ghGroups) {
+            $lines = @()
+            if ($gg.Group.Branch -ne '-') { $lines += "Deployment branches and tags: Selected branches -> Add rule: $($gg.Group.Branch)" }
+            if ($gg.Vars.Count) { $lines += 'Environment variables -> Add variable, for each:' }
+            foreach ($name in $gg.Vars.Keys) {
+                $value = $gg.Vars[$name]
+                if (-not $value) { $value = '(after step 2 of this script: run it again)' }
+                $lines += ("  {0,-22} {1}" -f $name, $value)
+            }
+            foreach ($t in $gg.Tokens) {
+                $lines += "Environment secrets -> Add secret: $($t.Name), the value of"
+                $lines += "  az staticwebapp secrets list -g $rgName -n $($t.App) --query properties.apiKey -o tsv"
+            }
+            $title = "Set up the GitHub environment $ghEnv"
+            if ($gg.Group.Key) { $title += " of $($gg.Group.Name)" }
+            Add-Step $title "https://github.com/$($gg.Group.Repo)/settings/environments (New environment: $ghEnv)" $lines
         }
-        foreach ($t in $tokens) {
-            $lines += "Environment secrets -> Add secret: $($t.Name), the value of"
-            $lines += "  az staticwebapp secrets list -g $rgName -n $($t.App) --query properties.apiKey -o tsv"
-        }
-        Add-Step "Set up the GitHub environment $ghEnv" "https://github.com/$repo/settings/environments (New environment: $ghEnv)" $lines
     }
     $records = @($script:dnsTodo)
     if (-not $records.Count -and @($map.domains | Where-Object { $script:choices[$_.answer] -ne '-' -and -not $script:apps[$_.resource] }).Count) { $records = @(Get-DnsRecords) }
@@ -6137,7 +6354,16 @@ function Invoke-Setup {
             "The DNS records are there. Run .\infra\azure-setup.ps1 -Start -Environment $envAbbr and say yes in step 4:",
             'it adds the domains to the apps with their free certificates (a Static Web App''s takes a few minutes).')
     }
-    if ($created -and -not $allLive) {
+    if ($created -and -not $allLive -and $grouped) {
+        # Each group from its own repository: its deploy-<group>.yml deploys all of its apps in order.
+        foreach ($sg in @($setupGroups | Where-Object { @($_.Apps).Count })) {
+            $lines = @()
+            if ($sg.Branch -ne '-') { $lines += "Push to $($sg.Branch), or:" }
+            $lines += "Actions -> `"Deploy $($sg.Name)`" -> Run workflow -> environment $ghEnv (deploys $(@($sg.Apps) -join ', '))."
+            $lines += 'Then run this again with -Check: step 5 shows the apps live.'
+            Add-Step "Deploy $($sg.Name)" "https://github.com/$($sg.Repo)/actions" $lines
+        }
+    } elseif ($created -and -not $allLive) {
         $lines = @()
         $push = ''
         if ($map.github.push) { $push = " ($($map.github.push))" }
@@ -6154,7 +6380,7 @@ function Invoke-Setup {
         Add-Step 'Deploy the apps' "https://github.com/$repo/actions" $lines
     }
     foreach ($c in @($map.cleanup)) {
-        if (-not $c -or $c.env -ne $envAbbr -or -not $haveGh -or -not $created -or -not $allLive) { continue }
+        if (-not $c -or $c.env -ne $envAbbr -or -not $haveGh -or -not $repo -or -not $created -or -not $allLive) { continue }
         if (-not (Test-Gh @('secret', 'list', '--repo', $repo)) -or -not ((Invoke-Gh @('secret', 'list', '--repo', $repo)) -match $c.repoSecret)) { continue }
         Add-Step $c.title $c.where @($c.what | ForEach-Object { Expand $_ })
     }
@@ -6239,13 +6465,16 @@ function Invoke-Setup {
             elseif ($def.deploy -and $def.deploy.workflow) { $wf = "`"$($def.deploy.workflow)`"" }
             $registryName = ''
             if ($def.registry -and $script:res[[string]$def.registry]) { $registryName = " to $($script:res[[string]$def.registry].Name)" }
-            $lines += "Actions -> $wf -> Run workflow -> environment $ghEnv, push-only$(if ($branch -ne '-') { ", on $branch" })"
+            $ag = Get-AppSetupGroup $setupGroups ([string]$def.key)
+            $lines += "$(if ($ag.Key) { "https://github.com/$($ag.Repo)/actions: " })Actions -> $wf -> Run workflow -> environment $ghEnv, push-only$(if ($ag.Branch -ne '-') { ", on $($ag.Branch)" })"
             $lines += "  builds the image of $($script:res[$def.key].Name) and pushes it$registryName"
         }
         if (@($placeholderApps | Where-Object { Test-SignInOn $_ }).Count) { $lines += 'An app with sign-in gets its image only once the sign-in is in front of it (a start makes it).' }
         $lines += "Then .\infra\azure-setup.ps1 -Start -Environment $envAbbr deploys the pushed image with the app's settings (step First image does both"
         $lines += 'when asked); every later run of the workflow deploys the new image by itself. -Check then shows each app on its own image.'
-        Add-Step 'Deploy the container apps (they still run the placeholder)' "https://github.com/$repo/actions" $lines
+        $where = "https://github.com/$repo/actions"
+        if ($grouped) { $where = "GitHub Actions of each app's repository" }
+        Add-Step 'Deploy the container apps (they still run the placeholder)' $where $lines
     }
     # An app switched (or being switched) from its system-assigned identity to its own: what the old one was given,
     # removed by hand once the app works with its own identity (never by the setup: the app may still need it).
@@ -6378,12 +6607,17 @@ function Invoke-Remove {
         })
     $deployDef = $defs | Where-Object { $_.ask -eq 'name' -and $_.type -eq 'deploy' } | Select-Object -First 1
     $deployApp = [string]$saved.names.($deployDef.key)
-    # By the saved client ids; by name only what you alone own (Resolve-EntraApp): never someone else's.
+    # By the saved client ids; by name only what you alone own (Resolve-EntraApp): never someone else's. One per
+    # deploy group (and the one of the setup before deploy groups, when its client id is still saved).
     $deployIdAnswer = Get-DeployClientIdAnswer ([string]$deployDef.key)
-    $deployFound = Resolve-EntraApp $deployApp ([string]$saved.$deployIdAnswer) $deployIdAnswer
-    $entra = $deployFound.App
-    if ($deployFound.Problem) { Note "Entra: app registration ${deployApp}: $($deployFound.Problem); not deleted" }
-    if ($entra) { Mark $deployDef.key $deployApp 'ours' '' }
+    $wanted = @()
+    if (-not (Test-Grouped) -or $saved.$deployIdAnswer) { $wanted += [pscustomobject]@{ Name = $deployApp; Id = [string]$saved.$deployIdAnswer; Answer = $deployIdAnswer } }
+    foreach ($g in @(Get-SetupGroups '' '' $saved | Where-Object { $_.Key })) { $wanted += [pscustomobject]@{ Name = (Get-GroupDeployName $deployApp $g.Key); Id = $g.ClientId; Answer = "deployGroups.$($g.Key).clientId" } }
+    $deployRegs = @(foreach ($w in $wanted) {
+            $found = Resolve-EntraApp $w.Name $w.Id $w.Answer
+            if ($found.Problem) { Note "Entra: app registration $($w.Name): $($found.Problem); not deleted" }
+            if ($found.App) { Mark $deployDef.key $w.Name 'ours' ''; [pscustomobject]@{ App = $w.Name; AppId = [string]$found.App.appId } }
+        })
     # The sign-in app registrations of the container apps, deleted when asked.
     $signInRegs = @(foreach ($def in @(Get-SignInDefs | Where-Object { $saved.names.($_.key) })) {
             $appName = [string]$saved.names.($def.key)
@@ -6393,8 +6627,11 @@ function Invoke-Remove {
             if ($found.App) { [pscustomobject]@{ App = $appName; AppId = [string]$found.App.appId; Answer = $idAnswer } }
         })
     $haveGh = $ghExe -and (Test-Gh @('auth', 'status'))
-    $repo = [string]$saved.repo
-    $haveEnv = $haveGh -and $repo -and (Test-Gh @('api', "repos/$repo/environments/$ghEnv"))
+    # The GitHub environment of the repository of the answers, or of each deploy group's.
+    $repos = @([string]$saved.repo)
+    if (Test-Grouped) { $repos = @(Get-SetupGroups '' '' $saved | ForEach-Object { $_.Repo }) }
+    $repos = @($repos | Where-Object { $_ } | Select-Object -Unique)
+    $envRepos = @($repos | Where-Object { $haveGh -and (Test-Gh @('api', "repos/$_/environments/$ghEnv")) })
     $vaultOurs = @($ours | Where-Object { $_.type -eq 'Microsoft.KeyVault/vaults' }) | Select-Object -First 1
     $wholeGroup = $resources.Count -gt 0 -and $others.Count -eq 0
 
@@ -6409,14 +6646,14 @@ function Invoke-Remove {
     foreach ($def in @($defs | Where-Object { $_.groupParam -and $saved.groups -and $saved.groups.($_.key) })) {
         Note ("  keep    {0,-52} shared from {1}" -f $saved.names.($def.key), $saved.groups.($def.key))
     }
-    if ($entra) { Note "Entra: app registration $deployApp (GitHub Actions' sign-in to Azure) and its service principal" }
+    foreach ($d in $deployRegs) { Note "Entra: app registration $($d.App) (GitHub Actions' sign-in to Azure) and its service principal" }
     foreach ($s in $signInRegs) { Note "Entra: app registration $($s.App) ($($s.AppId)), the sign-in in front of $($s.App): asked (restorable for 30 days)" }
-    if ($haveEnv) { Note "GitHub: environment $ghEnv of $repo (its variables, deployment token and branch rule)" }
-    elseif (-not $haveGh) { Note "GitHub: not checked (no GitHub CLI); delete the environment $ghEnv by hand: https://github.com/$repo/settings/environments" }
+    foreach ($r in $envRepos) { Note "GitHub: environment $ghEnv of $r (its variables, deployment token and branch rule)" }
+    if (-not $haveGh) { foreach ($r in $repos) { Note "GitHub: not checked (no GitHub CLI); delete the environment $ghEnv by hand: https://github.com/$r/settings/environments" } }
     if ($vaultOurs) { Note "Key Vault $($vaultOurs.name): deleted vaults stay recoverable for 30 days and keep their name; you are asked whether to purge it" }
     Note 'Not touched: the DNS records (listed at the end), the code, the workflows.'
 
-    if (-not $ours.Count -and -not $entra -and -not $haveEnv -and -not $signInRegs.Count) {
+    if (-not $ours.Count -and -not $deployRegs.Count -and -not $envRepos.Count -and -not $signInRegs.Count) {
         Ok 'nothing of this environment is left'
     } else {
         Say ''
@@ -6429,14 +6666,14 @@ function Invoke-Remove {
         }
 
         Head 'Removing'
-        if ($haveEnv) {
-            Invoke-Gh @('api', '-X', 'DELETE', "repos/$repo/environments/$ghEnv") | Out-Null
-            Ok "GitHub environment $ghEnv deleted"
+        foreach ($r in $envRepos) {
+            Invoke-Gh @('api', '-X', 'DELETE', "repos/$r/environments/$ghEnv") | Out-Null
+            Ok "GitHub environment $ghEnv of $r deleted"
         }
-        if ($entra) {
-            Invoke-Az @('ad', 'app', 'delete', '--id', $entra.appId) | Out-Null # its service principal and federated credentials go with it
-            Ok "app registration $deployApp deleted"
-            Mark $deployDef.key $deployApp 'gone' ''
+        foreach ($d in $deployRegs) {
+            Invoke-Az @('ad', 'app', 'delete', '--id', $d.AppId) | Out-Null # its service principal and federated credentials go with it
+            Ok "app registration $($d.App) deleted"
+            Mark $deployDef.key $d.App 'gone' ''
         }
         # The apps' role assignments first: one left on something kept (a vault shared from another group) would
         # stay as an "unknown" principal.

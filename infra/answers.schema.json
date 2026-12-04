@@ -18,14 +18,17 @@
       "description": "The sub application name of each deployment target of the map ('' for none).",
       "additionalProperties": { "type": "string", "pattern": "^([a-z0-9]+(-[a-z0-9]+)*)?$" }
     },
-    "repo": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$", "description": "The GitHub repository, owner/name." },
+    "repo": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$", "description": "The GitHub repository, owner/name. Not with the map's deploy groups: each group's is in the map." },
     "branch": { "type": "string", "pattern": "^(-|[A-Za-z0-9._/-]+)$", "description": "The branch that deploys to this environment ('-' = manual runs only; never '-' for prod). The GitHub environment's name is naming.json's (prod: production)." },
     "deployGroups": {
       "type": "object",
-      "description": "With the map's deploy groups: the branch each group's repository deploys this environment from, when it isn't the branch above (the client apps' main).",
+      "description": "With the map's deploy groups: the branch each group's repository deploys this environment from, when it isn't the branch above (the client apps' main), and the client id of the group's app registration (written by a start).",
       "additionalProperties": {
         "type": "object",
-        "properties": { "branch": { "type": "string", "pattern": "^[A-Za-z0-9._/-]+$" } },
+        "properties": {
+          "branch": { "type": "string", "pattern": "^(-|[A-Za-z0-9._/-]+)$" },
+          "clientId": { "type": "string", "pattern": "^[0-9a-fA-F-]{36}$", "description": "The client id of the group's app registration GitHub Actions deploys with (<prefix>-<group>-deploy-<env>). Written by a start." }
+        },
         "additionalProperties": false
       }
     },
@@ -52,5 +55,5 @@
     "type": "string",
     "description": "The map's other answers by their answer names: a choice or size (one of its options), a custom domain ('-' or a host name), a value per environment."
   },
-  "required": ["subscriptionId", "prefix", "location", "names", "subs", "repo", "branch", "budget"]
+  "required": ["subscriptionId", "prefix", "location", "names", "subs", "branch", "budget"]
 }
