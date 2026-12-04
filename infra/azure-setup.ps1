@@ -83,6 +83,18 @@ it is shown first and confirmed by typing the resource group's name; the Key Vau
 no by default), the saved answers deleted (asked, no by default). The DNS records are listed to remove by
 hand.
 
+.PARAMETER Deploy
+Deploys the apps' code to an environment (-Environment) by starting their workflows on GitHub with your GitHub
+CLI sign-in: every deploy group's deploy-<group>.yml (without deploy groups: each app's workflow), on the
+environment's deploy branch of its repository, in order (a group whose apps use another group's apps, or name them
+in deploy.after, after it; the apps that migrate first), each run watched to its end. A failed run stops the runs
+after it. It shows each branch's last commit first, then asks (production: typed, "deploy production"; or
+-Confirm "deploy <environment>"). With -Group one group, with -Key one app; with -DryRun it only shows what would
+be deployed.
+
+.PARAMETER Group
+With -Deploy: the key of the deploy group to deploy (the map's deployGroups).
+
 .PARAMETER Start
 Start without the menu: asks every question, then creates and updates what is missing, each change asked
 first.
@@ -115,7 +127,7 @@ Takes a resource out of the map with everything that refers to it, then generate
 the resource (the end says how to delete it).
 
 .PARAMETER Key
-With -RemoveResource: the resource's key in the map.
+With -RemoveResource: the resource's key in the map. With -Deploy: the app to deploy alone.
 
 .PARAMETER Init
 Starts the map of a new project (an empty instance): its name and prefix, then its resources. First asks
@@ -173,6 +185,7 @@ part) and its plan hash; nothing changes. With -Json for a caller (the netmedia:
 .PARAMETER Confirm
 With -Start and -PlanHash: the confirmation typed after seeing the summary ("start <env>"; production also
 its name: -Confirm "start prod","production"). The start runs only when it matches and the plan is unchanged.
+With -Deploy: "deploy <GitHub environment>" (-Confirm "deploy test"), nothing asked.
 
 .PARAMETER PlanHash
 With -Confirm: the plan hash printed with the summary that was confirmed. A different plan stops (exit 5).
@@ -205,6 +218,10 @@ Checks production with its saved answers, without questions.
 .EXAMPLE
 .\infra\azure-setup.ps1 -Start -Environment test
 Sets up (or updates) the test environment.
+
+.EXAMPLE
+.\infra\azure-setup.ps1 -Deploy -Environment test
+Shows what each deploy group would deploy to test, then (asked) starts their workflows in order and watches them.
 
 .EXAMPLE
 .\infra\azure-setup.ps1 -Start -RefreshToken
@@ -240,6 +257,10 @@ param(
     [string]$Kind,
     [switch]$RemoveResource,
     [string]$Key,
+    # Deploy (infra/LAZYBICEP.md, "Deploy"): the apps' workflows started from here, one app (-Key), one deploy group
+    # (-Group) or all, in order, with your GitHub CLI sign-in.
+    [switch]$Deploy,
+    [string]$Group,
     [switch]$Init,
     [switch]$Analyze,
     [switch]$Import,
@@ -323,6 +344,9 @@ function Show-Usage {
     & $y '  -Remove  (-RemoveAll)'
     & $d '    Deletes what the setup created for an environment: shown first, confirmed by'
     & $d '    typing the resource group''s name. Shared resources and DNS stay.'
+    & $y '  -Deploy  [-Group <key> | -Key <app>]'
+    & $d '    Deploys the apps'' code: starts their workflows on GitHub (your gh sign-in) on the'
+    & $d '    environment''s branch, in order, and watches them. -DryRun only shows what would go.'
     Write-Host ''
     & $b 'PREPARED ANSWERS  (a start without questions: one summary, one confirmation)'
     & $y '  -Answers -Environment <env>  [-From <answers.json | spec.json>]'
@@ -6755,8 +6779,191 @@ function Invoke-Remove {
     return 0
 }
 
+# --- Deploy: the apps' workflows started from here, with your GitHub CLI sign-in --------------------------------
+
+# The groups the deploy groups' apps wait for: a group whose apps name another group's apps (a connection, a setting
+# with {<app>.host}: the front end calls the API, or deploy.after) deploys after it.
+function Get-GroupNeeds($Groups) {
+    $out = @{}
+    foreach ($a in $Groups) {
+        $needs = @()
+        foreach ($b in @($Groups | Where-Object { $_.Key -ne $a.Key })) {
+            $uses = $false
+            foreach ($k in @($a.Apps)) {
+                if (@($map.connections | Where-Object { $_ -and [string]$_.from -eq $k -and @(@(([string]$_.to).Split('|')) | Where-Object { @($b.Apps) -contains $_ }).Count }).Count) { $uses = $true }
+                $def = Get-Def $k
+                if (@($def.deploy.after | Where-Object { $_ -and @($b.Apps) -contains [string]$_ }).Count) { $uses = $true }
+                $text = ConvertTo-Json -InputObject $def -Depth 20 -Compress
+                foreach ($bk in @($b.Apps)) { if ($text -match ('\{' + [regex]::Escape($bk) + '\.')) { $uses = $true } }
+            }
+            if ($uses) { $needs += $b.Key }
+        }
+        $out[$a.Key] = $needs
+    }
+    return $out
+}
+# The order of one repository's apps (as deploy-<group>.yml has it): the apps that migrate first, deploy.after.
+function Get-AppNeeds([string[]]$Apps) {
+    $out = @{}
+    $migrating = @($Apps | Where-Object { (Get-Def $_).deploy.migrate })
+    foreach ($k in $Apps) {
+        $d = Get-Def $k
+        $n = @()
+        if (-not $d.deploy.migrate) { $n += $migrating }
+        $n += @($d.deploy.after | Where-Object { $_ -and $Apps -contains [string]$_ } | ForEach-Object { [string]$_ })
+        $out[$k] = @($n | Where-Object { $_ -ne $k } | Select-Object -Unique)
+    }
+    return $out
+}
+# Runs in levels: each level's runs wait only for runs of earlier levels (so a level's runs go in parallel).
+function Get-RunLevels($Runs) {
+    $done = @{}
+    $levels = @()
+    while ($done.Count -lt @($Runs).Count) {
+        $next = @($Runs | Where-Object { -not $done.ContainsKey($_.Label) -and -not @($_.After | Where-Object { -not $done.ContainsKey($_) }).Count })
+        if (-not $next.Count) { throw "The deploys of $((@($Runs | Where-Object { -not $done.ContainsKey($_.Label) } | ForEach-Object { $_.Label })) -join ', ') wait for each other (their apps use each other, deploy.after or deploy.migrate)." }
+        foreach ($r in $next) { $done[$r.Label] = $true }
+        $levels += , $next
+    }
+    return , $levels
+}
+# What a deploy starts: @{ Label; Repo; Branch ('-': the default branch); Workflow; Nonce (it takes one); Apps; After }.
+# One app (-Key): its own workflow. A deploy group: its deploy-<group>.yml. Without deploy groups: each app's workflow.
+function Get-DeployRuns($Groups, [string]$GroupKey, [string]$AppKey) {
+    if ($AppKey) {
+        $d = Get-Def $AppKey
+        if (-not $d -or -not $d.deploy -or -not $d.deploy.workflow) { throw "-Key ${AppKey}: no app with a deploy in the map ($((@(Get-DeployKeys)) -join ', '))." }
+        $g = Get-AppSetupGroup $Groups $AppKey
+        return @([pscustomobject]@{ Label = $AppKey; Repo = $g.Repo; Branch = $g.Branch; Workflow = [string]$d.deploy.workflow; Nonce = ($d.armType -eq $containerAppType); Apps = @($AppKey); After = @() })
+    }
+    if (-not (Test-Grouped)) {
+        if ($GroupKey) { throw "-Group ${GroupKey}: the map has no deploy groups (deployGroups)." }
+        $g = @($Groups)[0]
+        $apps = @($g.Apps | Where-Object { (Get-Def $_).deploy.workflow })
+        $needs = Get-AppNeeds $apps
+        return @(foreach ($k in $apps) { [pscustomobject]@{ Label = $k; Repo = $g.Repo; Branch = $g.Branch; Workflow = [string](Get-Def $k).deploy.workflow; Nonce = ((Get-Def $k).armType -eq $containerAppType); Apps = @($k); After = @($needs[$k]) } })
+    }
+    $chosen = @($Groups | Where-Object { @($_.Apps).Count })
+    if ($GroupKey) {
+        $chosen = @($chosen | Where-Object { $_.Key -eq $GroupKey })
+        if (-not $chosen.Count) { throw "-Group ${GroupKey}: no deploy group with apps of that key ($((@($Groups | ForEach-Object { $_.Key })) -join ', '))." }
+    }
+    $needs = Get-GroupNeeds $chosen
+    return @(foreach ($g in $chosen) { [pscustomobject]@{ Label = $g.Key; Repo = $g.Repo; Branch = $g.Branch; Workflow = "deploy-$($g.Key).yml"; Nonce = $true; Apps = @($g.Apps); After = @($needs[$g.Key]) } })
+}
+# Starts a run's workflow on $Ref with the environment (and a nonce, when it takes one) and finds that run: the one
+# that wasn't there before, on $Ref (with the nonce in its title). Its id, '' when it didn't start or can't be told
+# apart from another started at the same time (reported).
+function Start-DeployRun($Run, [string]$Ref, [string]$GhEnv) {
+    $list = @('run', 'list', '--repo', $Run.Repo, '--workflow', $Run.Workflow, '--event', 'workflow_dispatch', '--branch', $Ref, '--limit', '30', '--json', 'databaseId,headBranch,displayTitle')
+    $before = @(Try-Gh $list -Json | Where-Object { $_ } | ForEach-Object { [string]$_.databaseId })
+    $nonce = [guid]::NewGuid().ToString('N')
+    $start = @('workflow', 'run', $Run.Workflow, '--repo', $Run.Repo, '--ref', $Ref, '-f', "environment=$GhEnv")
+    if ($Run.Nonce) { $start += @('-f', "nonce=$nonce") }
+    $r = Invoke-Native $ghExe $start
+    if ($r.Code -ne 0) { Missing "$($Run.Label): $($Run.Workflow) didn't start ($($r.Errors.Trim())); is it pushed to $Ref of $($Run.Repo) (.\infra\generate.ps1, commit, merge)?"; return '' }
+    for ($i = 0; $i -lt 20; $i++) {
+        Start-Sleep -Seconds 3
+        $new = @(Try-Gh $list -Json | Where-Object { $_ -and $before -notcontains [string]$_.databaseId -and [string]$_.headBranch -ceq $Ref })
+        if ($Run.Nonce) { $new = @($new | Where-Object { (([string]$_.displayTitle) -split ' ') -ccontains $nonce }) }
+        if ($new.Count -eq 1) { return [string]$new[0].databaseId }
+        if ($new.Count -gt 1) { Missing "$($Run.Label): $($new.Count) runs of $($Run.Workflow) started at the same time ($((@($new | ForEach-Object { $_.databaseId })) -join ', ')): which one is this deploy's is unknown (https://github.com/$($Run.Repo)/actions)"; return '' }
+    }
+    Missing "$($Run.Label): no run of $($Run.Workflow) showed up (https://github.com/$($Run.Repo)/actions)"
+    return ''
+}
+function Invoke-Deploy {
+    $script:readOnly = $false
+    if (-not $Environment) { throw '-Deploy needs -Environment (test, prod...).' }
+    if ($Group -and $Key) { throw '-Deploy takes -Group or -Key, not both.' }
+    if (-not $naming.environments.PSObject.Properties[$Environment]) { throw "$Environment is no environment of infra/naming.json." }
+    $envAbbr = $Environment
+    $script:envAbbr = $envAbbr
+    $ghEnv = [string]$naming.environments.$envAbbr
+    $saved = Read-Json (Join-Path $infra "environments\$envAbbr.json")
+    if (-not $saved) { throw "$envAbbr has no answers yet (infra/environments/$envAbbr.json): set it up first." }
+    if (-not $ghExe -or -not (Test-Gh @('auth', 'status'))) { throw 'The GitHub CLI is not installed or not signed in (winget install GitHub.cli, gh auth login): Deploy starts the workflows with it.' }
+    $groups = @(Get-SetupGroups ([string]$saved.repo) ([string]$saved.branch) $saved)
+    if (-not (Test-Grouped) -and -not $saved.repo) { throw "infra/environments/$envAbbr.json has no repo: set the environment up first." }
+    $runs = @(Get-DeployRuns $groups $Group $Key)
+    if (-not $runs.Count) { throw 'Nothing to deploy: no app with a deploy workflow.' }
+    $levels = Get-RunLevels $runs
+
+    Head "Deploy to $ghEnv"
+    # What each run would deploy: its branch's last commit (the default branch for an environment of manual runs).
+    $refs = @{}
+    $blocked = @()
+    foreach ($run in $runs) {
+        $ref = [string]$run.Branch
+        if (-not $ref -or $ref -eq '-') {
+            $info = Try-Gh @('api', "repos/$($run.Repo)") -Json
+            $ref = ''
+            if ($info) { $ref = [string]$info.default_branch }
+        }
+        $refs[$run.Label] = $ref
+        $commit = $null
+        if ($ref) { $commit = Try-Gh @('api', "repos/$($run.Repo)/commits/$([uri]::EscapeDataString($ref))") -Json }
+        if (-not $commit) { Missing "$($run.Label): $($run.Repo) has no branch $(if ($ref) { $ref } else { '(its default one is unknown)' }) (or no access with the GitHub CLI's account)"; $blocked += $run.Label; continue }
+        $message = ([string]$commit.commit.message -split "`n")[0]
+        if ($message.Length -gt 50) { $message = $message.Substring(0, 50) + '...' }
+        $sha = [string]$commit.sha
+        if ($sha.Length -gt 7) { $sha = $sha.Substring(0, 7) }
+        $after = ''
+        if (@($run.After).Count) { $after = ", after $(@($run.After) -join ', ')" }
+        Note ("{0,-14} {1,-30} {2} @ {3}  {4}" -f $run.Label, $run.Repo, $ref, $sha, $message)
+        Note ("{0,-14} {1}: {2}{3}" -f '', $run.Workflow, (@($run.Apps) -join ', '), $after)
+    }
+    if ($blocked.Count) { Missing "nothing started: $($blocked -join ', ') can't be deployed (above)"; return $exitOpen }
+    if ($DryRun) { Note 'dry run: nothing started'; return $exitDone }
+
+    # Confirmed: by -Confirm 'deploy <environment>', production by typing it, else a question.
+    $sentence = "deploy $ghEnv"
+    if ($Confirm) {
+        if ((@($Confirm) -join ',') -cne $sentence) { Note "-Confirm '$(@($Confirm) -join ',')' is not '$sentence': nothing started"; return $exitNotConfirmed }
+    } elseif ($envAbbr -eq 'prod') {
+        $question = "Type '$sentence' to deploy (anything else cancels)"
+        $typed = Read-Answer "  ${question}: " ([ordered]@{ kind = 'text'; question = $question; default = ''; danger = $true })
+        if ($typed -cne $sentence) { Note 'cancelled, nothing started'; return $exitNotConfirmed }
+    } elseif (-not (Confirm-Step "Deploy to $ghEnv?")) { Note 'cancelled, nothing started'; return $exitNotConfirmed }
+
+    # Level by level: a level's runs start together and are watched; a failed run stops the runs after it (those
+    # already deployed stay deployed).
+    $state = @{}
+    foreach ($level in $levels) {
+        $started = @()
+        foreach ($run in $level) {
+            $failedBefore = @(@($run.After) | Where-Object { $state[$_] -ne 'success' })
+            if ($failedBefore.Count) { Missing "$($run.Label): not started ($($failedBefore -join ', ') didn't deploy)"; $state[$run.Label] = 'skipped'; continue }
+            $id = Start-DeployRun $run $refs[$run.Label] $ghEnv
+            if (-not $id) { $state[$run.Label] = 'not started'; continue }
+            Note "$($run.Label): https://github.com/$($run.Repo)/actions/runs/$id"
+            $started += [pscustomobject]@{ Run = $run; Id = $id }
+        }
+        foreach ($s in $started) {
+            [void](Invoke-Native $ghExe @('run', 'watch', $s.Id, '--repo', $s.Run.Repo, '--exit-status', '--interval', '15'))
+            $done = Try-Gh @('run', 'view', $s.Id, '--repo', $s.Run.Repo, '--json', 'conclusion,headSha') -Json
+            $conclusion = 'unknown'
+            if ($done -and $done.conclusion) { $conclusion = [string]$done.conclusion }
+            $state[$s.Run.Label] = $conclusion
+            if ($conclusion -eq 'success') { Ok "$($s.Run.Label) deployed to $ghEnv ($($s.Run.Workflow))" }
+            else { Missing "$($s.Run.Label): $($s.Run.Workflow) ended $conclusion (gh run view $($s.Id) --repo $($s.Run.Repo) --log-failed)" }
+        }
+    }
+    $bad = @($runs | Where-Object { $state[$_.Label] -ne 'success' })
+    $code = $exitDone
+    if ($bad.Count) { $code = $exitOpen }
+    if ($script:ui) { Send ([ordered]@{ t = 'summary'; env = $envAbbr; ghEnv = $ghEnv; open = @($bad | ForEach-Object { "$($_.Label): $($state[$_.Label])" }); code = $code }) }
+    elseif (-not $script:quiet) {
+        Write-Host ''
+        if ($bad.Count) { Write-Host "$envAbbr ($ghEnv): $($bad.Count) of $($runs.Count) not deployed." -ForegroundColor Yellow }
+        else { Write-Host "$envAbbr ($ghEnv): deployed ($((@($runs | ForEach-Object { $_.Label })) -join ', '))." -ForegroundColor Green }
+    }
+    return $code
+}
+
 # What to do: a switch, else the help and then the menu.
 function Select-Mode {
+    if ($Deploy) { return 'deploy' }
     if ($Validate) { return 'validate' }
     if ($Answers) { return 'answers' }
     # -SummaryOnly is a start's plan pass and its summary (the same text and hash as the start), then nothing.
@@ -6796,15 +7003,16 @@ try {
     if (-not $script:ui -and -not $Json) { Show-Author }
     $script:mode = Select-Mode
     # A confirmation given in advance only goes with its plan, and never with the questions.
-    if ($Confirm -and -not $PlanHash) { throw '-Confirm needs -PlanHash (the hash printed with the summary it confirms).' }
+    if ($Confirm -and -not $PlanHash -and $script:mode -ne 'deploy') { throw '-Confirm needs -PlanHash (the hash printed with the summary it confirms).' }
     if (($Confirm -or $SummaryOnly) -and $Interactive) { throw '-Confirm and -SummaryOnly need the prepared answers: not with -Interactive.' }
-    if ($Confirm -and $script:mode -ne 'start') { throw '-Confirm goes with -Start.' }
+    if ($Confirm -and @('start', 'deploy') -notcontains $script:mode) { throw '-Confirm goes with -Start or -Deploy.' }
     if (($Confirm -or $SummaryOnly -or ($Json -and @('start', 'dryrun') -contains $script:mode)) -and -not $Environment) { throw '-Confirm, -SummaryOnly and -Json need -Environment (nothing is asked).' }
     # powershell -File passes -Confirm "start prod","production" as one string: the same confirmation.
     if ($Confirm) { $Confirm = @($Confirm | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
     if (-not $map -and @('init', 'quit', 'validate') -notcontains $script:mode) { throw 'There is no infra/infra.map.json yet: start the project with .\infra\azure-setup.ps1 -Init (or .\infra\lazybicep.ps1).' }
     if ($script:mode -eq 'quit') { $code = 0 }
     elseif ($script:mode -eq 'remove') { $code = Invoke-Remove }
+    elseif ($script:mode -eq 'deploy') { $code = Invoke-Deploy }
     elseif ($script:mode -eq 'validate') { $code = Invoke-Validate }
     elseif ($script:mode -eq 'answers') { $code = Invoke-Answers }
     else {
