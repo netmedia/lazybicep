@@ -536,6 +536,89 @@ try {
     Remove-Item Env:\LAZYBICEP_FAKE_GH
     [IO.File]::WriteAllText($wsMapFile, $wsMapKeep, $utf8)
 }
+Write-Host 'Deploy groups in the map (-NewGroup, -EditGroup, -MoveApp, -RemoveGroup) and the k screen' -ForegroundColor Cyan
+$wsMapKeep = [IO.File]::ReadAllText($wsMapFile)
+$wsProdKeep = [IO.File]::ReadAllText($wsProd)
+function Restore-Workspace {
+    [IO.File]::WriteAllText($wsMapFile, $wsMapKeep, $utf8)
+    [IO.File]::WriteAllText($wsProd, $wsProdKeep, $utf8)
+    Invoke-Kit $ws @('-Quiet') -Script 'infra\generate.ps1' | Out-Null
+}
+Test-That 'lazybicep k: each group''s repository, workflow, apps and branch per environment, no Azure call' {
+    $frames = Join-Path $work 'frames-groups.txt'
+    $r = Invoke-Kit $work @('-Project', $ws, '-Environment', 'prod', '-Keys', 'k,snap,Down,snap', '-Frames', $frames) -Script (Join-Path $repo 'infra\lazybicep.ps1')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    $screen = [IO.File]::ReadAllText($frames)
+    $snaps = $screen -split 'snap groups'
+    if ($snaps.Count -lt 3) { return "not the groups screen: $screen" }
+    foreach ($t in @('DEPLOY GROUPS', 'contoso/shop-backend', 'deploy-backend.yml', 'adminApi', 'deploy it to prod')) { if ($snaps[1] -notmatch [regex]::Escape($t)) { return "no '$t' for backend: $($snaps[1])" } }
+    if ($snaps[2] -notmatch 'deploy-clientapps\.yml' -or $snaps[2] -notmatch "$([char]0x2192) main") { return "clientapps (its own branch main on prod): $($snaps[2])" }
+    if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
+}
+Test-That '-MoveApp: the app''s workflow moves to the other group''s repository' {
+    try {
+        $r = Invoke-Kit $ws @('-MoveApp', '-Key', 'adminApi', '-Group', 'clientapps', '-NoColor') "y`n"
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $m = Read-JsonFile $wsMapFile
+        if (@($m.deployGroups[1].apps) -notcontains 'adminApi' -or @($m.deployGroups[0].apps) -contains 'adminApi') { return "groups: $($m.deployGroups | ConvertTo-Json -Compress)" }
+        if (Test-Path (Join-Path $ws 'backend\.github\workflows\adminApi.yml')) { return 'adminApi.yml still in backend' }
+        if (-not (Test-Path (Join-Path $ws 'clientapps\.github\workflows\adminApi.yml'))) { return 'no adminApi.yml in clientapps' }
+        $calls = @($r.Calls | Where-Object { $_ -notmatch '^az bicep build ' })
+        if ($calls.Count) { return "Azure/GitHub called: $($calls -join ' | ')" }
+    } finally { Restore-Workspace }
+}
+Test-That '-RemoveGroup: its apps move, its workflows and answers go; not confirmed: nothing changes' {
+    try {
+        $r = Invoke-Kit $ws @('-RemoveGroup', '-Group', 'clientapps', '-MoveTo', 'backend', '-NoColor') "n`n"
+        if ([IO.File]::ReadAllText($wsMapFile) -ne $wsMapKeep) { return "not confirmed, the map changed (exit $($r.Code))" }
+        if (-not (Test-Path (Join-Path $ws 'clientapps\.github\workflows\web.yml'))) { return 'not confirmed, the workflows went' }
+        $r = Invoke-Kit $ws @('-RemoveGroup', '-Group', 'clientapps', '-MoveTo', 'backend', '-NoColor') "y`n"
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $m = Read-JsonFile $wsMapFile
+        if (@($m.deployGroups).Count -ne 1 -or @($m.deployGroups[0].apps) -notcontains 'web') { return "groups: $($m.deployGroups | ConvertTo-Json -Compress)" }
+        if (Test-Path (Join-Path $ws 'clientapps\.github\workflows\web.yml')) { return 'web.yml still in clientapps' }
+        if (Test-Path (Join-Path $ws 'clientapps\.github\workflows\deploy-clientapps.yml')) { return 'deploy-clientapps.yml still there' }
+        if (-not (Test-Path (Join-Path $ws 'backend\.github\workflows\web.yml'))) { return 'no web.yml in backend' }
+        $a = Read-JsonFile $wsProd
+        if ($a.PSObject.Properties['deployGroups'] -and $a.deployGroups.PSObject.Properties['clientapps']) { return 'prod.json still has deployGroups.clientapps' }
+        $calls = @($r.Calls | Where-Object { $_ -notmatch '^az bicep build ' })
+        if ($calls.Count) { return "Azure/GitHub called: $($calls -join ' | ')" }
+    } finally { Restore-Workspace }
+}
+Test-That '-NewGroup: a repository''s folder becomes a group (its origin the repo), its apps moved; -EditGroup renames it' {
+    try {
+        $m = Read-JsonFile $wsMapFile
+        $m.deployGroups = @($m.deployGroups[0])
+        $m.deployGroups[0].apps = @('api', 'adminApi', 'web')
+        Write-JsonFile $wsMapFile $m
+        Invoke-Kit $ws @('-Quiet') -Script 'infra\generate.ps1' | Out-Null
+        $r = Invoke-Kit $ws @('-NewGroup', '-Group', 'clientapps', '-GroupName', 'Client apps', '-GroupFolder', 'clientapps', '-GroupApps', 'web', '-NoColor') "y`n"
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $m = Read-JsonFile $wsMapFile
+        $new = @($m.deployGroups | Where-Object { $_.key -eq 'clientapps' })[0]
+        if (-not $new -or $new.repo -ne 'contoso/shop-clientapps' -or $new.folder -ne 'clientapps' -or @($new.apps) -join ',' -ne 'web') { return "the group: $($new | ConvertTo-Json -Compress)" }
+        if (@($m.deployGroups[0].apps) -contains 'web') { return 'web still in backend' }
+        if (-not (Test-Path (Join-Path $ws 'clientapps\.github\workflows\deploy-clientapps.yml'))) { return 'no deploy-clientapps.yml' }
+        $r = Invoke-Kit $ws @('-NewGroup', '-Group', 'other', '-GroupName', 'Other', '-GroupFolder', 'clientapps', '-GroupApps', 'web', '-NoColor') "y`n"
+        if ($r.Code -eq 0) { return 'a second group for the same folder was made' }
+        $r = Invoke-Kit $ws @('-EditGroup', '-Group', 'clientapps', '-GroupName', 'Storefront', '-NoColor') "y`n"
+        if ($r.Code -ne 0) { return "-EditGroup: exit $($r.Code): $($r.Out) $($r.Err)" }
+        if (@((Read-JsonFile $wsMapFile).deployGroups | Where-Object { $_.key -eq 'clientapps' })[0].name -ne 'Storefront') { return 'not renamed' }
+        $calls = @($r.Calls | Where-Object { $_ -notmatch '^az bicep build ' })
+        if ($calls.Count) { return "Azure/GitHub called: $($calls -join ' | ')" }
+    } finally { Restore-Workspace }
+}
+Test-That 'lazybicep k x: the group''s removal runs on the Run screen with -Group, asking where its apps go' {
+    $frames = Join-Path $work 'frames-groups-x.txt'
+    try {
+        $r = Invoke-Kit $work @('-Project', $ws, '-Keys', 'k,Down,x,wait:ask,snap', '-Frames', $frames) -Script (Join-Path $repo 'infra\lazybicep.ps1')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $screen = [IO.File]::ReadAllText($frames)
+        if ($screen -notmatch 'Remove deploy group') { return "not the run: $screen" }
+        if ($screen -notmatch 'Client apps \(clientapps\): contoso/shop-clientapps' -or $screen -notmatch 'Its apps \(web\) move to') { return "the group or the question: $screen" }
+        if ([IO.File]::ReadAllText($wsMapFile) -ne $wsMapKeep) { return 'the map changed before an answer' }
+    } finally { Restore-Workspace }
+}
 Test-That 'initintoproject -Layout workspace: from a repository in a workspace, the kit goes into the workspace' {
     $w = Join-Path $work 'layout'
     foreach ($r in @('api', 'web')) { New-Item -ItemType Directory -Force -Path (Join-Path $w $r) | Out-Null; & git -C (Join-Path $w $r) init -q 2>$null }

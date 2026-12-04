@@ -6,7 +6,7 @@ with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet 
 
 ## Unreleased (0.5.0: deploy groups, one setup across several repositories)
 
-The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). Steps 1 to 4 of 5 are in:
+The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). All five steps are in:
 
 - **The workspace layout:** `initintoproject` puts the kit into the Netmedia workspace above the solution's
   repositories (`-Layout workspace`; its repositories from `workspace.json`, else the git repositories one level
@@ -30,6 +30,13 @@ The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). Steps 1 to 4 of 
   the same time), without groups each app's workflow (the migrating ones first). It shows each branch's last commit
   first, asks (production: typed), watches each run and stops the runs after a failed one. `deploy-<group>.yml`
   takes a `nonce` so a deploy finds its own run.
+- **Changing the groups:** `-NewGroup`, `-EditGroup`, `-MoveApp`, `-RemoveGroup` write the map and generate the
+  workflows, each change confirmed (a removed group's workflows and answers go; its registrations and GitHub
+  environments are named with the command to delete them). The first group of a project without groups makes a
+  group of the project's own repository for the rest. lazybicep `k`: the Deploy groups screen (each group's
+  repository, apps, branch and registration per environment; new, edit, move, remove, deploy one or all, generate);
+  Home `e`: Deploy. VS Code: Deploy groups in the Project view with the same commands, and Deploy on an
+  environment.
 - A map without `deployGroups` makes the same workflows as before, byte for byte, and the same single app
   registration and GitHub environment.
 

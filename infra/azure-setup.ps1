@@ -93,7 +93,41 @@ after it. It shows each branch's last commit first, then asks (production: typed
 be deployed.
 
 .PARAMETER Group
-With -Deploy: the key of the deploy group to deploy (the map's deployGroups).
+With -Deploy: the key of the deploy group to deploy (the map's deployGroups). With -NewGroup: the new group's key;
+with -EditGroup, -RemoveGroup: the group; with -MoveApp: the group the app moves to.
+
+.PARAMETER NewGroup
+Adds a deploy group to the map (infra/LAZYBICEP.md, "Deploy groups"): a repository's folder under the project
+folder (its origin is the group's repo), a key, a name and its apps (moved from their group). The first group in
+a project without groups also makes one for the apps it doesn't take, in the project folder's own repository.
+Writes the map and generates the workflows; what isn't given is asked.
+
+.PARAMETER EditGroup
+Changes a deploy group's name, folder or repository (-Group). A new folder moves its workflows there.
+
+.PARAMETER MoveApp
+Moves an app (-Key) to another deploy group (-Group): its workflow moves to that repository.
+
+.PARAMETER RemoveGroup
+Removes a deploy group (-Group); its apps move to another (-MoveTo). Its answers per environment are taken out;
+its GitHub environments and app registrations stay (the run says how to delete them). The last group: the
+project is one repository again.
+
+.PARAMETER GroupName
+With -NewGroup, -EditGroup: how the group is shown.
+
+.PARAMETER GroupFolder
+With -NewGroup, -EditGroup: the folder of the group's repository, from the project folder ('.' = the folder
+itself).
+
+.PARAMETER GroupRepo
+With -NewGroup, -EditGroup: the GitHub repository (owner/name) when the folder has no origin on GitHub.
+
+.PARAMETER GroupApps
+With -NewGroup: the apps of the group (comma-separated keys).
+
+.PARAMETER MoveTo
+With -RemoveGroup: the group its apps move to.
 
 .PARAMETER Start
 Start without the menu: asks every question, then creates and updates what is missing, each change asked
@@ -261,6 +295,16 @@ param(
     # (-Group) or all, in order, with your GitHub CLI sign-in.
     [switch]$Deploy,
     [string]$Group,
+    # Deploy groups in the map (infra/LAZYBICEP.md, "Deploy groups"): what isn't given is asked.
+    [switch]$NewGroup,
+    [switch]$EditGroup,
+    [switch]$MoveApp,
+    [switch]$RemoveGroup,
+    [string]$GroupName,
+    [string]$GroupFolder,
+    [string]$GroupRepo,
+    [string[]]$GroupApps,
+    [string]$MoveTo,
     [switch]$Init,
     [switch]$Analyze,
     [switch]$Import,
@@ -383,6 +427,15 @@ function Show-Usage {
     & $d '    usual questions. -Analyze / -Import: without asking. A spec file answers all.'
     & $d '    -ImportBicep: the map and every environment''s answers from the project''s own'
     & $d '    Bicep template and its parameter files (offline; -Out: only the spec).'
+    Write-Host ''
+    & $b 'DEPLOY GROUPS  (the apps by repository; the map and the workflows only)'
+    & $y '  -NewGroup  [-Group <key>] [-GroupName <name>] [-GroupFolder <folder>] [-GroupApps a,b]'
+    & $y '  -EditGroup  -Group <key>  [-GroupName] [-GroupFolder] [-GroupRepo]'
+    & $y '  -MoveApp  -Key <app>  -Group <key>'
+    & $y '  -RemoveGroup  -Group <key>  [-MoveTo <key>]'
+    & $d '    A group is the apps deployed from one repository (its folder''s origin is its'
+    & $d '    repo). Writes the map and generates each group''s workflows into its repository;'
+    & $d '    what isn''t given is asked. A start sets up its GitHub side per environment.'
     Write-Host ''
     & $b 'OPTIONS'
     & $y '  -Environment <env>'
@@ -6779,6 +6832,273 @@ function Invoke-Remove {
     return 0
 }
 
+# --- deploy groups in the map: -NewGroup, -EditGroup, -MoveApp, -RemoveGroup ----------------------------------
+# Each asks only what its switches don't say, writes the map and generates the workflows (each group's into its
+# repository). Nothing in Azure or GitHub changes: a start sets up a new group's GitHub side.
+
+function Get-MapGroups { return @($map.deployGroups | Where-Object { $_ }) }
+function Get-GroupByKey([string]$Key) { return @(Get-MapGroups | Where-Object { [string]$_.key -eq $Key }) | Select-Object -First 1 }
+# The GitHub repository (owner/name) a folder of the project is a checkout of, '' when it is none.
+function Get-FolderOrigin([string]$Folder) {
+    $dir = Join-Path $root $Folder
+    if (-not (Test-Path (Join-Path $dir '.git'))) { return '' }
+    $o = Invoke-Native 'git' @('-C', $dir, 'remote', 'get-url', 'origin')
+    if ($o.Code -eq 0 -and $o.Text -match 'github\.com[:/](.+?)(\.git)?\s*$') { return $Matches[1] }
+    return ''
+}
+# The repositories of the project folder a group can be in: '.' (the folder itself, a repository) and, in a
+# workspace, its repositories (workspace.json's, else the git repositories one level down).
+function Get-RepoFolders {
+    $out = @()
+    if (Test-Path (Join-Path $root '.git')) { $out += '.' }
+    $ws = Join-Path $root 'workspace.json'
+    $listed = @()
+    if (Test-Path $ws) {
+        try { $listed = @((Get-Content $ws -Raw -Encoding UTF8 | ConvertFrom-Json).repos | ForEach-Object { ([string]$_.path).Trim().TrimEnd('\', '/') } | Where-Object { $_ -and $_ -ne '.' }) } catch { }
+    }
+    if (-not $listed.Count) { $listed = @(Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName '.git') } | ForEach-Object { $_.Name }) }
+    return @($out + $listed | Select-Object -Unique)
+}
+function ConvertTo-GroupKey([string]$Text) {
+    $k = ($Text -replace '[^A-Za-z0-9-]', '-' -replace '-+', '-').Trim('-')
+    if ($k -notmatch '^[A-Za-z]') { $k = "g$k" }
+    return $k.ToLowerInvariant()
+}
+# A folder for a group, with its repository: one of the project's repositories (or another folder under it), a
+# git checkout whose origin is on GitHub (else its repo is asked), used by no other group.
+function Read-GroupFolder([string]$Default, [string]$Except) {
+    $used = @(Get-MapGroups | Where-Object { [string]$_.key -ne $Except } | ForEach-Object { $(if ($_.folder) { [string]$_.folder } else { '.' }) })
+    $offered = @(Get-RepoFolders | Where-Object { $used -notcontains $_ })
+    while ($true) {
+        $folder = ''
+        if ($GroupFolder) { $folder = $GroupFolder }
+        else {
+            if ($offered.Count) { Note "the repositories here: $($offered -join ', ')" }
+            $folder = Ask "Folder of its repository (from $(Split-Path $root -Leaf); '.' = the project folder itself)" $Default $offered
+        }
+        $folder = $folder.Trim().Replace('\', '/').TrimEnd('/')
+        if (-not $folder) { $folder = '.' }
+        $problem = ''
+        if ($folder -match '(^|/)\.\.(/|$)' -or [IO.Path]::IsPathRooted($folder)) { $problem = "$folder is not under the project folder" }
+        elseif (-not (Test-Path (Join-Path $root $folder) -PathType Container)) { $problem = "there is no folder $folder (clone the repository there first)" }
+        elseif ($used -contains $folder) { $problem = "$folder is the folder of another group: one group per repository" }
+        if (-not $problem) { return $folder }
+        if ($GroupFolder) { throw "-GroupFolder: $problem." }
+        Note "X $problem"
+    }
+}
+function Read-GroupRepo([string]$Folder, [string]$Default, [string]$Except) {
+    $origin = Get-FolderOrigin $Folder
+    $repoNow = $Default
+    if ($origin) { $repoNow = $origin }
+    while ($true) {
+        $r = $repoNow
+        if ($GroupRepo) { $r = $GroupRepo }
+        elseif (-not $origin) { $r = Ask "GitHub repository of $Folder (owner/name)" $Default }
+        $problem = ''
+        if ($r -notmatch '^[\w.-]+/[\w.-]+$') { $problem = "$r is no owner/name" }
+        elseif ($origin -and $r -ne $origin) { $problem = "$Folder is a checkout of $origin, not $r" }
+        elseif (@(Get-MapGroups | Where-Object { [string]$_.key -ne $Except -and [string]$_.repo -eq $r }).Count) { $problem = "$r is the repository of another group: one group per repository" }
+        if (-not $problem) { if ($origin -and -not $GroupRepo) { Note "repository: $r (the origin of $Folder)" }; return $r }
+        if ($GroupRepo -or $origin) { throw "$problem." }
+        Note "X $problem"
+    }
+}
+# The generated workflows in a folder that no group uses any more (its group removed or moved): deleted, its
+# repository to commit.
+function Remove-GeneratedWorkflows([string]$Folder) {
+    $dir = Join-Path (Join-Path $root $Folder) '.github\workflows'
+    if (-not (Test-Path $dir)) { return }
+    foreach ($f in @(Get-ChildItem $dir -File -Filter '*.yml' -ErrorAction SilentlyContinue)) {
+        $first = @(Get-Content $f.FullName -TotalCount 1 -Encoding UTF8)
+        if ($first.Count -and ([string]$first[0]).StartsWith('# GENERATED by infra/generate.ps1')) {
+            Remove-Item $f.FullName
+            Ok "$Folder/.github/workflows/$($f.Name) deleted (generated, no group deploys from $Folder now)"
+        }
+    }
+}
+function Set-MapGroups($Groups) {
+    $list = @($Groups | Where-Object { $_ })
+    if ($list.Count) { Set-Prop $script:map 'deployGroups' $list }
+    elseif ($script:map.PSObject.Properties['deployGroups']) { $script:map.PSObject.Properties.Remove('deployGroups') }
+}
+# The end of each: asked, the map written, the workflows generated, what to commit where.
+function Complete-GroupChange([string]$Done, [string[]]$Folders, [scriptblock]$After) {
+    Head 'Changes'
+    if (-not (Confirm-Step 'Write infra/infra.map.json and generate the workflows?')) {
+        Note 'nothing was written'
+        if ($script:ui) { Send ([ordered]@{ t = 'summary'; env = ''; ghEnv = ''; open = @(); code = 1; cancelled = $true }) }
+        return 1
+    }
+    if ($After) { & $After }
+    Save-Map
+    Head 'Next steps'
+    Note 'commit infra/infra.map.json in the project folder, and the workflows in the repositories that changed:'
+    foreach ($f in @($Folders | Where-Object { $_ } | Select-Object -Unique)) { Note "  $f/.github/workflows" }
+    Note 'a new group or repository gets its GitHub environment and app registration with the next start of each environment.'
+    $open = @($script:results | Where-Object { -not $_.Done } | ForEach-Object { $_.Text })
+    if ($script:ui) { Send ([ordered]@{ t = 'summary'; env = ''; ghEnv = ''; open = $open; code = [int][bool]$open.Count }) }
+    else { Write-Host ''; Write-Host $Done -ForegroundColor Green }
+    return [int][bool]$open.Count
+}
+function Select-GroupKey([string]$Question, [string[]]$Keys) {
+    if ($Group) {
+        if ($Keys -notcontains $Group) { throw "-Group ${Group}: no such deploy group ($($Keys -join ', '))." }
+        return $Group
+    }
+    if (-not $Keys.Count) { throw 'The map has no deploy groups: -NewGroup makes the first.' }
+    return Select-Option $Question $Keys $Keys[0]
+}
+
+function Invoke-NewGroup {
+    Say 'New deploy group: the apps deployed from one repository. Writes the map and generates the workflows; nothing in Azure or GitHub changes.' 'Cyan'
+    $deployKeys = @(Get-DeployKeys)
+    if (-not $deployKeys.Count) { throw 'The map has no app with a deploy: a deploy group holds apps whose code it deploys.' }
+    $first = -not (Test-Grouped)
+    Head 'Group'
+    $folder = Read-GroupFolder '' ''
+    $repo = Read-GroupRepo $folder '' ''
+    $leaf = Split-Path $folder -Leaf
+    if ($folder -eq '.') { $leaf = 'main' }
+    $key = $Group
+    while ($true) {
+        if (-not $key) { $key = Ask 'Key of the group (its workflow is deploy-<key>.yml)' (ConvertTo-GroupKey $leaf) }
+        $problem = ''
+        if ($key -notmatch '^[A-Za-z][A-Za-z0-9-]*$') { $problem = "$key is no key (a letter, then letters, digits and hyphens)" }
+        elseif (Get-GroupByKey $key) { $problem = "$key is a group already" }
+        if (-not $problem) { break }
+        if ($Group) { throw "-Group: $problem." }
+        Note "X $problem"
+        $key = ''
+    }
+    $name = $GroupName
+    if (-not $name) { $name = Ask 'Its name (as it is shown)' ($leaf.Substring(0, 1).ToUpper() + $leaf.Substring(1)) }
+    # Its apps: those in no group (or in the one of the project folder) offered first.
+    $ungrouped = @($deployKeys | Where-Object { -not (Get-GroupOfApp $_) })
+    $apps = @($GroupApps | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if (-not $apps.Count -and -not $GroupApps) { $apps = @(Select-Many 'Its apps (moved from their group, if they are in one)' $deployKeys $ungrouped) }
+    $bad = @($apps | Where-Object { $deployKeys -notcontains $_ })
+    if ($bad.Count) { throw "$($bad -join ', '): no app with a deploy in the map ($($deployKeys -join ', '))." }
+    $groups = @(Get-MapGroups)
+    $touched = @($folder)
+    foreach ($g in $groups) {
+        $moving = @(@($g.apps) | Where-Object { $apps -contains $_ })
+        if ($moving.Count) {
+            $g.apps = @(@($g.apps) | Where-Object { $apps -notcontains $_ })
+            Note "$($moving -join ', ') moved from $($g.key)"
+            $touched += $(if ($g.folder) { [string]$g.folder } else { '.' })
+        }
+    }
+    $groups += [pscustomobject][ordered]@{ key = $key; name = $name; folder = $folder; repo = $repo; apps = @($apps) }
+    # The first group: the apps it doesn't take need one too (generate.ps1 puts an app in no group into the group of
+    # the project folder): the project folder's own repository, when it is one.
+    $rest = @($deployKeys | ForEach-Object { $k = $_; if (-not @($groups | Where-Object { @($_.apps) -contains $k }).Count) { $k } })
+    if ($first -and $rest.Count -and $folder -ne '.') {
+        $own = Get-FolderOrigin '.'
+        if (-not $own) { throw "$($rest -join ', ') would be in no group, and the project folder is no repository: give them to this group (-GroupApps) or make a group for them first." }
+        $groups = @([pscustomobject][ordered]@{ key = 'main'; name = 'Main'; folder = '.'; repo = $own; apps = @($rest) }) + $groups
+        Note "group main ($own, the project folder): $($rest -join ', '), the apps $key doesn't take"
+        $touched += '.'
+    }
+    Set-MapGroups $groups
+    if ($first) { Note 'the first group: every workflow gets its routing written in and workflow_call, and each group a deploy-<group>.yml' }
+    return (Complete-GroupChange "deploy group $key added ($repo)." $touched)
+}
+function Get-GroupOfApp([string]$App) { return @(Get-MapGroups | Where-Object { @($_.apps) -contains $App }) | Select-Object -First 1 }
+
+function Invoke-EditGroup {
+    Say 'Edit a deploy group: its name, folder and repository. Writes the map and generates the workflows.' 'Cyan'
+    $key = Select-GroupKey 'Deploy group' @(Get-MapGroups | ForEach-Object { [string]$_.key })
+    $g = Get-GroupByKey $key
+    $oldFolder = $(if ($g.folder) { [string]$g.folder } else { '.' })
+    Head 'Group'
+    $given = $GroupName -or $GroupFolder -or $GroupRepo
+    $name = [string]$g.name
+    if ($GroupName) { $name = $GroupName } elseif (-not $given) { $name = Ask 'Its name' $name }
+    $folder = $oldFolder
+    if ($GroupFolder -or -not $given) { $folder = Read-GroupFolder $oldFolder $key }
+    $repo = [string]$g.repo
+    if ($GroupRepo -or $folder -ne $oldFolder -or -not $given) { $repo = Read-GroupRepo $folder $repo $key }
+    Set-Prop $g 'name' $name
+    Set-Prop $g 'folder' $folder
+    Set-Prop $g 'repo' $repo
+    $touched = @($folder)
+    $after = $null
+    if ($folder -ne $oldFolder) { $touched += $oldFolder; $after = { Remove-GeneratedWorkflows $oldFolder } }
+    return (Complete-GroupChange "deploy group $key changed." $touched $after)
+}
+
+function Invoke-MoveApp {
+    Say 'Move an app to another deploy group: its workflow moves to that repository. Writes the map and generates the workflows.' 'Cyan'
+    $groups = @(Get-MapGroups)
+    if ($groups.Count -lt 2) { throw 'Moving an app needs two deploy groups (-NewGroup makes one).' }
+    $deployKeys = @(Get-DeployKeys)
+    Head 'Group'
+    $app = $Key
+    if ($app -and $deployKeys -notcontains $app) { throw "-Key ${app}: no app with a deploy in the map ($($deployKeys -join ', '))." }
+    if (-not $app) { $app = Select-Option 'App' $deployKeys $deployKeys[0] }
+    $from = Get-GroupOfApp $app
+    $targets = @($groups | Where-Object { -not $from -or [string]$_.key -ne [string]$from.key } | ForEach-Object { [string]$_.key })
+    $to = Select-GroupKey "Move $app to" $targets
+    $target = Get-GroupByKey $to
+    $touched = @($(if ($target.folder) { [string]$target.folder } else { '.' }))
+    if ($from) {
+        $from.apps = @(@($from.apps) | Where-Object { $_ -ne $app })
+        $touched += $(if ($from.folder) { [string]$from.folder } else { '.' })
+        Note "$app leaves $($from.key) ($($from.repo)): its workflow there is deleted at the generate"
+    }
+    $target.apps = @(@($target.apps) + $app)
+    Note "$app deploys from $to ($($target.repo)) now: its source paths are in that repository"
+    Set-MapGroups $groups
+    return (Complete-GroupChange "$app moved to $to." $touched)
+}
+
+function Invoke-RemoveGroup {
+    Say 'Remove a deploy group: its apps move to another group. Writes the map and generates the workflows; its GitHub environment and app registration stay until you delete them.' 'Cyan'
+    $groups = @(Get-MapGroups)
+    $key = Select-GroupKey 'Deploy group to remove' @($groups | ForEach-Object { [string]$_.key })
+    $g = Get-GroupByKey $key
+    $folder = $(if ($g.folder) { [string]$g.folder } else { '.' })
+    Head 'Group'
+    Note "$($g.name) ($key): $($g.repo), folder $folder; apps $(@($g.apps) -join ', ')"
+    $rest = @($groups | Where-Object { [string]$_.key -ne $key })
+    $touched = @()
+    if (@($g.apps).Count -and $rest.Count) {
+        $to = $MoveTo
+        $keys = @($rest | ForEach-Object { [string]$_.key })
+        if ($to -and $keys -notcontains $to) { throw "-MoveTo ${to}: no other deploy group ($($keys -join ', '))." }
+        if (-not $to) { $to = Select-Option "Its apps ($(@($g.apps) -join ', ')) move to" $keys $keys[0] }
+        $target = Get-GroupByKey $to
+        $target.apps = @(@($target.apps) + @($g.apps))
+        Note "$(@($g.apps) -join ', ') move to $to ($($target.repo))"
+        $touched += $(if ($target.folder) { [string]$target.folder } else { '.' })
+    } elseif (-not $rest.Count) {
+        Note 'the last group: the project is one repository again (its workflows in .github/workflows of the project folder, routed by infra/route.ps1)'
+        if (-not (Test-Path (Join-Path $root '.git'))) { Missing 'the project folder is no repository: without deploy groups its workflows would go to a folder no repository holds' }
+        $touched += '.'
+    }
+    Set-MapGroups $rest
+    $touched += $folder
+    # After the confirmation: its generated workflows deleted, and what it has on GitHub and in Entra per environment
+    # kept (a start no longer looks at it, deleted by hand), its answers taken out.
+    $after = {
+    if ($folder -ne '.' -or $rest.Count) { Remove-GeneratedWorkflows $folder }
+    foreach ($f in @(Get-ChildItem (Join-Path $infra 'environments') -Filter '*.json' -ErrorAction SilentlyContinue)) {
+        $a = Read-Json $f.FullName
+        if (-not ($a -and $a.deployGroups -and $a.deployGroups.PSObject.Properties[$key])) { continue }
+        $id = [string]$a.deployGroups.$key.clientId
+        $a.deployGroups.PSObject.Properties.Remove($key)
+        if (-not @($a.deployGroups.PSObject.Properties).Count) { $a.PSObject.Properties.Remove('deployGroups') }
+        [IO.File]::WriteAllText($f.FullName, (ConvertTo-Json -InputObject $a -Depth 10) + "`n", $utf8)
+        Ok "infra/environments/$($f.Name): deployGroups.$key taken out"
+        $ghEnv = [string]$naming.environments.($f.BaseName)
+        if ($id) { Note "$($f.BaseName): its app registration $id stays: az ad app delete --id $id" }
+        Note "$($f.BaseName): its GitHub environment $ghEnv stays in $($g.repo): https://github.com/$($g.repo)/settings/environments"
+    }
+    }
+    return (Complete-GroupChange "deploy group $key removed." $touched $after)
+}
+
 # --- Deploy: the apps' workflows started from here, with your GitHub CLI sign-in --------------------------------
 
 # The groups the deploy groups' apps wait for: a group whose apps name another group's apps (a connection, a setting
@@ -6964,6 +7284,10 @@ function Invoke-Deploy {
 # What to do: a switch, else the help and then the menu.
 function Select-Mode {
     if ($Deploy) { return 'deploy' }
+    if ($NewGroup) { return 'newgroup' }
+    if ($EditGroup) { return 'editgroup' }
+    if ($MoveApp) { return 'moveapp' }
+    if ($RemoveGroup) { return 'removegroup' }
     if ($Validate) { return 'validate' }
     if ($Answers) { return 'answers' }
     # -SummaryOnly is a start's plan pass and its summary (the same text and hash as the start), then nothing.
@@ -6975,7 +7299,7 @@ function Select-Mode {
     if ($AddResource) { return 'addresource' }
     if ($RemoveResource) { return 'removeresource' }
     if ($Init -or -not $map) { return 'init' }
-    if ($script:ui) { throw '-Ui needs -DryRun, -Check, -Start, -Remove, -AddResource or -RemoveResource.' }
+    if ($script:ui) { throw '-Ui needs -DryRun, -Check, -Start, -Remove, -AddResource, -RemoveResource, -Deploy or a deploy group switch.' }
     Show-Usage
     Write-Host 'What to do?' -ForegroundColor Cyan
     Write-Host '  1. Dry run - asks every question, shows what would be created or changed; changes nothing'
@@ -7017,7 +7341,7 @@ try {
     elseif ($script:mode -eq 'answers') { $code = Invoke-Answers }
     else {
         # The map's modes write files only at their end, so '<' works in them too until then.
-        $mapMode = @('init', 'addresource', 'removeresource') -contains $script:mode
+        $mapMode = @('init', 'addresource', 'removeresource', 'newgroup', 'editgroup', 'moveapp', 'removegroup') -contains $script:mode
         $script:readOnly = $script:mode -ne 'start' -and -not $mapMode
         $script:auto = $script:mode -eq 'check'
         $script:typed.Clear() # the menu's answer isn't one of the questions
@@ -7032,6 +7356,10 @@ try {
                 switch ($script:mode) {
                     'init' { $code = Invoke-Init }
                     'addresource' { $code = Invoke-AddResource }
+                    'newgroup' { $code = Invoke-NewGroup }
+                    'editgroup' { $code = Invoke-EditGroup }
+                    'moveapp' { $code = Invoke-MoveApp }
+                    'removegroup' { $code = Invoke-RemoveGroup }
                     'removeresource' { $code = Invoke-RemoveResource }
                     default { $code = Invoke-SetupModes }
                 }

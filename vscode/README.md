@@ -67,6 +67,10 @@ What lazybicep does, with the same `azure-setup.ps1 -Ui` (`infra/UI-PROTOCOL.md`
   the saved answers are complete; the start with one typed confirmation is Show plan's), Remove all.
 - **The map:** Add resource (the view's title, or a catalog kind's +), Remove resource (a resource's right-click
   menu), New project (when there is no map: the view offers it; ask, from a Bicep template, from a spec).
+- **Deploy groups** (the Project view's section: each group's repository and apps; `infra/LAZYBICEP.md`, "Deploy
+  groups"): New deploy group, Edit, Remove and Deploy this group on a group, Move on an app. **Deploy the apps to
+  an environment** (an environment's right-click menu, or the view's title): `-Deploy`, the workflows started on
+  GitHub with your `gh` sign-in and watched; the deploy is confirmed on the run, production typed.
 - **The questions** come as VS Code inputs: a choice as a pick (the default chosen), yes/no as a pick (a
   destructive change: No first and chosen), several as a multi-pick, text in an input box. Typed confirmations
   (`delete prod`, a resource's name) are typed, never filled in. The back button goes to the previous question

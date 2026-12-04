@@ -44,10 +44,10 @@ check('the kit stops on a broken answers file: the problems and the report befor
   assert.equal((await ctx.api.validate(false)).code, 3);
 });
 
-check('the tree: environments with their state, resources with connections, the catalog', async (ctx) => {
+check('the tree: environments with their state, resources with connections, the deploy groups, the catalog', async (ctx) => {
   const tree = ctx.api.tree;
   const top = tree.getChildren();
-  assert.deepEqual(top.map((n) => n.id), ['environments', 'resources', 'catalog']);
+  assert.deepEqual(top.map((n) => n.id), ['environments', 'resources', 'deployGroups', 'catalog']);
   const envs = tree.getChildren(top[0]);
   assert.deepEqual(envs.map((n) => n.env), ['test']);
   assert.equal(tree.getTreeItem(envs[0]).description, '3 open');
@@ -56,12 +56,14 @@ check('the tree: environments with their state, resources with connections, the 
   assert.ok(api, 'no api resource');
   assert.equal(tree.getTreeItem(api).description, 'appService');
   assert.ok(tree.getChildren(api).some((l) => l.other === 'plan' && l.direction === 'out'), 'api -> plan missing');
-  assert.ok(tree.getChildren(top[2]).length >= 20, 'catalog kinds missing');
+  assert.deepEqual(tree.getChildren(top[2]), []);
+  assert.equal(tree.getTreeItem(top[2]).description, 'none: one repository');
+  assert.ok(tree.getChildren(top[3]).length >= 20, 'catalog kinds missing');
 });
 
 check('the commands are there', async () => {
   const all = await vscode.commands.getCommands(true);
-  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit', 'lazybicep.startRefreshToken'])
+  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit', 'lazybicep.startRefreshToken', 'lazybicep.deploy', 'lazybicep.deployGroup', 'lazybicep.newGroup', 'lazybicep.editGroup', 'lazybicep.moveApp', 'lazybicep.removeGroup'])
     assert.ok(all.includes(c), c);
 });
 

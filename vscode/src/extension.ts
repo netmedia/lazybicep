@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { defaultShell, runKit } from './kit';
 import { KitError, Problem, ValidateResult, locate, parseValidateOutput, placeProblems } from './problems';
-import { envOfFile, isGenerated, readKitVersion, readMap, staticWebApps, validateSupport } from './project';
+import { DeployGroup, envOfFile, isGenerated, readKitVersion, readMap, staticWebApps, validateSupport } from './project';
 import { BundledKit, Layout, bundledKit, existingInfra, hasKit, kitState, needsGenerate, runInit, workspaceAbove, workspaceRepos } from './kitTool';
 import { ValidateQueue } from './queue';
 import { RunLock } from './lock';
@@ -260,6 +260,14 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     void vscode.window.showWarningMessage(`LazyBicep: ${lock.holder.label} is running; wait for it to end.`);
     return true;
   };
+  const pickGroup = async (placeHolder: string): Promise<DeployGroup | undefined> => {
+    const groups = tree.map().deployGroups;
+    if (!groups.length) {
+      void vscode.window.showInformationMessage('LazyBicep: the map has no deploy groups (every app deploys from this repository): New deploy group makes the first.');
+      return undefined;
+    }
+    return (await vscode.window.showQuickPick(groups.map((g) => ({ label: g.name, description: g.repo, detail: g.apps.join(', '), group: g })), { placeHolder }))?.group;
+  };
   const runEnv = async (mode: Mode, item: { env?: string } | undefined, savedOnly: boolean, extra: string[] = [], title?: (env: string) => string) => {
     if (busy()) return;
     const env = item?.env ?? (await pickNamedEnvironment(root, savedOnly, mode));
@@ -396,6 +404,46 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
       const key = item?.key ?? (await vscode.window.showQuickPick(tree.map().resources.map((r) => ({ label: r.key, description: r.kind })), { placeHolder: 'The resource to take out of the map' }))?.label;
       if (!key || !(await saveAll())) return;
       await runner.run('RemoveResource', { extra: ['-Key', key], title: `Remove ${key}` });
+    }),
+    // Deploy groups (the apps by the repository they deploy from): the setup's -NewGroup, -EditGroup, -MoveApp,
+    // -RemoveGroup on the run panel; what isn't given here is asked there. -Deploy: the apps' workflows on GitHub.
+    vscode.commands.registerCommand('lazybicep.newGroup', async () => {
+      if (busy() || !(await saveAll())) return;
+      await runner.run('NewGroup');
+    }),
+    vscode.commands.registerCommand('lazybicep.editGroup', async (item?: { group?: DeployGroup }) => {
+      if (busy()) return;
+      const g = item?.group ?? (await pickGroup('The deploy group to change'));
+      if (!g || !(await saveAll())) return;
+      await runner.run('EditGroup', { extra: ['-Group', g.key], title: `Edit ${g.name}` });
+    }),
+    vscode.commands.registerCommand('lazybicep.moveApp', async (item?: { key?: string; group?: string }) => {
+      if (busy()) return;
+      const groups = tree.map().deployGroups;
+      let extra: string[] = [];
+      if (item?.key) {
+        const to = await vscode.window.showQuickPick(
+          groups.filter((g) => g.key !== item.group).map((g) => ({ label: g.name, description: g.repo, key: g.key })),
+          { placeHolder: `The deploy group ${item.key} moves to (its workflow goes to that repository)` },
+        );
+        if (!to) return;
+        extra = ['-Key', item.key, '-Group', to.key];
+      }
+      if (!(await saveAll())) return;
+      await runner.run('MoveApp', { extra, title: item?.key ? `Move ${item.key}` : undefined });
+    }),
+    vscode.commands.registerCommand('lazybicep.removeGroup', async (item?: { group?: DeployGroup }) => {
+      if (busy()) return;
+      const g = item?.group ?? (await pickGroup('The deploy group to remove (its apps move to another)'));
+      if (!g || !(await saveAll())) return;
+      await runner.run('RemoveGroup', { extra: ['-Group', g.key], title: `Remove ${g.name}` });
+    }),
+    vscode.commands.registerCommand('lazybicep.deploy', (item?: { env?: string }) => runEnv('Deploy', item, true, [], (env) => `Deploy to ${env}`)),
+    vscode.commands.registerCommand('lazybicep.deployGroup', async (item?: { group?: DeployGroup }) => {
+      if (busy()) return;
+      const g = item?.group ?? (await pickGroup('The deploy group to deploy'));
+      if (!g) return;
+      await runEnv('Deploy', undefined, true, ['-Group', g.key], (env) => `Deploy ${g.name} to ${env}`);
     }),
     vscode.commands.registerCommand('lazybicep.newProject', async () => {
       if (busy()) return;

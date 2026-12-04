@@ -415,7 +415,9 @@ $actions = @(
     [pscustomobject]@{ Key = 'g'; Mode = 'Generate'; Label = 'Generate'; About = 'makes main.bicep and the deploy workflows from the map again (after a change to infra/infra.map.json by hand); commit them. No Azure call'; Saved = $false; Danger = $false },
     [pscustomobject]@{ Key = 'a'; Mode = 'AddResource'; Label = 'Add resource'; About = 'adds a resource from the catalog (SQL, Service Bus, a queue, a function app, another API...) to the map with its connections, and generates main.bicep'; Saved = $false; Danger = $false },
     [pscustomobject]@{ Key = 'x'; Mode = 'RemoveResource'; Label = 'Remove resource'; About = 'takes a resource out of the map with everything that refers to it (connections, settings, roles), and generates main.bicep; Azure keeps it until you delete it'; Saved = $false; Danger = $true },
-    [pscustomobject]@{ Key = 'm'; Mode = 'Map'; Label = 'Map'; About = 'every resource, how it is asked, deployed, connected and checked'; Saved = $false; Danger = $false }
+    [pscustomobject]@{ Key = 'm'; Mode = 'Map'; Label = 'Map'; About = 'every resource, how it is asked, deployed, connected and checked'; Saved = $false; Danger = $false },
+    [pscustomobject]@{ Key = 'e'; Mode = 'Deploy'; Label = 'Deploy'; About = 'deploys the apps'' code: starts their workflows on GitHub (your gh sign-in) on the environment''s branch of each repository, every deploy group in order, and watches them; shows each branch''s last commit first, then asks'; Saved = $true; Danger = $false },
+    [pscustomobject]@{ Key = 'k'; Mode = 'Groups'; Label = 'Deploy groups'; About = 'the apps by the repository they are deployed from (one per repository): new, edit, move an app, remove, deploy one group'; Saved = $false; Danger = $false }
 )
 $script:actionIndex = 1
 if (-not $script:envs[$script:envIndex].Saved) { $script:actionIndex = 0 }
@@ -454,11 +456,14 @@ function Reload-Map {
 }
 
 # Adding or removing a resource changes the map, not an environment.
-$mapModes = @('AddResource', 'RemoveResource', 'Init', 'Generate')
-function Start-Run([string]$Mode, [string]$Extra) {
+$mapModes = @('AddResource', 'RemoveResource', 'Init', 'Generate', 'NewGroup', 'EditGroup', 'MoveApp', 'RemoveGroup')
+$groupModes = @{ NewGroup = 'New deploy group'; EditGroup = 'Edit deploy group'; MoveApp = 'Move an app'; RemoveGroup = 'Remove deploy group' }
+function Start-Run([string]$Mode, [string]$Extra, [string[]]$More) {
     $env = $script:envs[$script:envIndex]
     $action = $actions | Where-Object { $_.Mode -eq $Mode }
     $label = [string]$action.Label
+    if ($groupModes.ContainsKey($Mode)) { $label = $groupModes[$Mode]; $action = [pscustomobject]@{ Label = $label; Saved = $false } }
+    if ($Mode -eq 'Deploy' -and @($More).Count) { $label = "Deploy $($More[-1])" }
     if ($Mode -eq 'Init') { $label = 'New project' }
     if ($Mode -eq 'RemoveResource' -and $Extra) { $label = "Remove $Extra" }
     if ($action.Saved -and -not $env.Saved) { $script:message = "$($env.Abbr) isn't set up yet: $($action.Label) needs its saved answers (run a dry run or start first)"; return }
@@ -469,6 +474,8 @@ function Start-Run([string]$Mode, [string]$Extra) {
     if ($Mode -eq 'Init') { $steps = @('Analysis', 'Project', 'Resources', 'Changes', 'Generate', 'Next steps') }
     if ($Mode -eq 'Answers') { $steps = @('Answers') }
     if ($Mode -eq 'Generate') { $steps = @('Generate') }
+    if ($groupModes.ContainsKey($Mode)) { $steps = @('Group', 'Changes', 'Generate', 'Next steps') }
+    if ($Mode -eq 'Deploy') { $steps = @('Deploy to') }
     $run = [pscustomobject]@{
         Mode = $Mode; Label = $label; Env = $env.Abbr; Full = $env.Full; Proc = $null; Out = $null; Err = $null; OutDone = $false; ErrDone = $false
         Log = (New-Object Collections.ArrayList); Version = 0; Lines = $null; LinesKey = ''; Scroll = 0; Marks = (New-Object Collections.ArrayList)
@@ -488,6 +495,7 @@ function Start-Run([string]$Mode, [string]$Extra) {
     if ($Mode -eq 'Generate') { $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path (Split-Path $Engine -Parent) 'generate.ps1')`"" }
     if ($script:refreshToken -and $Mode -eq 'Start') { $arguments += ' -RefreshToken' }
     if ($Mode -eq 'RemoveResource' -and $Extra) { $arguments += " -Key $Extra" }
+    foreach ($m in @($More | Where-Object { $_ })) { $arguments += " $m" }
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $exe
     $psi.Arguments = $arguments
@@ -919,7 +927,7 @@ function Draw-Home([int]$W, [int]$H) {
     foreach ($r in (Columns $bodyRows $W $Lw $left $right $bg)) { [void]$rows.Add($r) }
     if ($script:message) { [void]$rows.Add((@(S $g.v $st.border) + (Fit @((S ' ! ' $st.warn), (S $script:message $st.warn)) ($W - 2)) + @(S $g.v $st.border))) }
     [void]$rows.Add((Border-Line $W $g.lt $g.h $g.rt ($Lw + 1) $g.bt))
-    [void]$rows.Add((Border-Bottom $W @(@("$($g.up)$($g.down)", 'select'), @('Tab', 'list'), @('Enter', 'run'), @('d c s r p g a x', 'the actions'), @('m', 'map'), @('t', 'token'), @('?', 'help'), @('q', 'quit')) 0))
+    [void]$rows.Add((Border-Bottom $W @(@("$($g.up)$($g.down)", 'select'), @('Tab', 'list'), @('Enter', 'run'), @('d c s r p g a x e', 'the actions'), @('m', 'map'), @('k', 'deploy groups'), @('t', 'token'), @('?', 'help'), @('q', 'quit')) 0))
     return , $rows
 }
 
@@ -1121,6 +1129,81 @@ function Draw-Map([int]$W, [int]$H) {
     return , $rows
 }
 
+# The deploy groups screen (k): the apps by the repository they are deployed from, each group's branch and app
+# registration per environment (from the answers, offline), and what to change or deploy.
+$script:groupIndex = 0
+function Get-GroupItems { return @($map.deployGroups | Where-Object { $_ }) }
+function Get-GroupDetails($Grp, [int]$Width) {
+    $lines = New-Object Collections.ArrayList
+    if (-not $Grp) {
+        [void]$lines.Add(@(S ' ONE REPOSITORY' $st.title))
+        [void]$lines.Add(@())
+        foreach ($l in (Wrap 'The map has no deploy groups: every app deploys from this repository, its workflows in .github/workflows. A solution split over several repositories (a backend, client apps) groups its apps by the repository their code is in: each group''s workflows go to its repository, with a deploy-<group>.yml that deploys all of its apps, and each gets its own GitHub environment and app registration. n makes the first group (the apps it doesn''t take stay in a group of this repository).' ($Width - 4))) { [void]$lines.Add(@(S "  $l" $st.muted)) }
+        [void]$lines.Add(@())
+        $apps = @($defs | Where-Object { $_.deploy } | ForEach-Object { "$($_.key) ($($_.deploy.workflow))" })
+        Add-Field $lines 'apps' ($apps -join ', ') $st.text $Width
+        return , $lines
+    }
+    $folder = [string]$Grp.folder
+    if (-not $folder) { $folder = '.' }
+    [void]$lines.Add(@((S " $($Grp.name)" $st.title), (S "   $($Grp.key)" $st.faint)))
+    [void]$lines.Add(@())
+    Add-Field $lines 'repository' ([string]$Grp.repo) $st.accent $Width
+    Add-Field $lines 'folder' "$folder  (its workflows: $folder/.github/workflows)" $st.text $Width
+    Add-Field $lines 'deploys all' "deploy-$($Grp.key).yml (a manual run, its apps in order)" $st.text $Width
+    [void]$lines.Add(@())
+    [void]$lines.Add(@(S ' APPS' $st.title))
+    foreach ($a in @($Grp.apps | Where-Object { $_ })) {
+        $d = Get-Def ([string]$a)
+        $what = ''
+        if ($d -and $d.deploy) { $what = "$($d.deploy.workflow)  $($d.deploy.source)" }
+        [void]$lines.Add(@((S "   $(Pad ([string]$a) 18) " $st.bold), (S $what $st.muted)))
+    }
+    if (-not @($Grp.apps | Where-Object { $_ }).Count) { [void]$lines.Add(@(S '   none yet (m moves one here)' $st.faint)) }
+    [void]$lines.Add(@())
+    [void]$lines.Add(@(S ' ENVIRONMENTS' $st.title))
+    foreach ($e in $script:envs) {
+        if (-not $e.Saved) { [void]$lines.Add(@((S "   $(Pad $e.Abbr 6)" $st.faint), (S 'not set up' $st.faint))); continue }
+        $b = [string]$e.Saved.branch
+        $own = $e.Saved.deployGroups -and $e.Saved.deployGroups.($Grp.key)
+        if ($own -and $e.Saved.deployGroups.($Grp.key).branch) { $b = [string]$e.Saved.deployGroups.($Grp.key).branch }
+        if ($b -eq '-') { $b = 'manual runs' }
+        $reg = @((S "  $($g.ring) app registration with the next start" $st.faint))
+        if ($own -and $e.Saved.deployGroups.($Grp.key).clientId) { $reg = @((S "  $($g.check) app registration" $st.ok)) }
+        [void]$lines.Add(@((S "   $(Pad $e.Abbr 6)" $st.bold), (S "$($g.arrow) $(Pad $b 14)" $st.accent)) + $reg)
+    }
+    return , $lines
+}
+function Draw-Groups([int]$W, [int]$H) {
+    $items = @(Get-GroupItems)
+    $env = $script:envs[$script:envIndex]
+    $Lw = 34
+    $left = New-Object Collections.ArrayList
+    $bg = @{}
+    [void]$left.Add(@(S ' DEPLOY GROUPS' $st.title))
+    if (-not $items.Count) { [void]$left.Add(@((S "  $($g.tri) " $st.accent), (S 'one repository' $st.muted))); $bg[1] = $st.sel }
+    for ($i = 0; $i -lt $items.Count; $i++) {
+        $mark = '  '
+        if ($i -eq $script:groupIndex) { $mark = "$($g.tri) "; $bg[$left.Count] = $st.sel }
+        [void]$left.Add(@((S " $mark" $st.accent), (S (Pad (Short ([string]$items[$i].name) 14) 15) $st.bold), (S (Short ([string]$items[$i].repo) ($Lw - 19)) $st.muted)))
+    }
+    [void]$left.Add(@())
+    foreach ($l in (Wrap "deploys to $($env.Abbr) ($($env.Full)): the environment selected on Home" ($Lw - 4))) { [void]$left.Add(@(S "  $l" $st.faint)) }
+    $Rw = $W - $Lw - 3
+    $sel = $null
+    if ($items.Count) { $sel = $items[[Math]::Min($script:groupIndex, $items.Count - 1)] }
+    $right = Get-GroupDetails $sel $Rw
+    $bodyRows = $H - 3
+    if ($script:message) { $bodyRows-- }
+    $rows = New-Object Collections.ArrayList
+    [void]$rows.Add((Border-Top $W "$($map.project.name) $($g.mid) deploy groups" "$($env.Abbr) $($g.mid) infra/infra.map.json" ($Lw + 1)))
+    foreach ($r in (Columns $bodyRows $W $Lw $left $right $bg)) { [void]$rows.Add($r) }
+    if ($script:message) { [void]$rows.Add((@(S $g.v $st.border) + (Fit @((S ' ! ' $st.warn), (S $script:message $st.warn)) ($W - 2)) + @(S $g.v $st.border))) }
+    [void]$rows.Add((Border-Line $W $g.lt $g.h $g.rt ($Lw + 1) $g.bt))
+    [void]$rows.Add((Border-Bottom $W @(@("$($g.up)$($g.down)", 'select'), @('n', 'new'), @('e', 'edit'), @('m', 'move an app'), @('x', 'remove'), @('d', "deploy it to $($env.Abbr)"), @('a', 'deploy all'), @('g', 'generate'), @('Esc', 'back')) 0))
+    return , $rows
+}
+
 # The log as lines of the right width (cached until the log or the width changes).
 function Get-LogLines([int]$Width) {
     $run = $script:run
@@ -1277,6 +1360,7 @@ function Draw([int]$W, [int]$H) {
         'new' { return Draw-New $W $H }
         'help' { return Draw-Help $W $H }
         'map' { return Draw-Map $W $H }
+        'groups' { return Draw-Groups $W $H }
         'run' { return Draw-Run $W $H }
         default { return Draw-Home $W $H }
     }
@@ -1309,11 +1393,18 @@ function Draw-Help([int]$W, [int]$H) {
         @('p', 'prepare answers: writes the environment''s answers from the defaults, lists what is open; no Azure call'),
         @('g', 'generate: main.bicep and the deploy workflows from the map again (after a hand edit)'),
         @('a', 'add a resource to the map: from the catalog, or imported from Azure (asked first)'), @('x', 'remove a resource from the map; deleting it from Azure is asked (typed name)'), @('m', 'the map'),
+        @('e', 'deploy: starts the apps'' workflows on GitHub (every deploy group, in order) and watches them; asked first'),
+        @('k', 'the deploy groups: the apps by repository'),
         @('t', 'refresh token: puts a Static Web App''s token into GitHub again on start'),
         @('?', 'this help'), @('q', 'quit'))
     & $section 'MAP' @(
         @("$($g.up) $($g.down)", 'select a resource (or connections, domains, GitHub...)'),
         @('PgUp PgDn', 'scroll the details'), @('a', 'add a resource (catalog or Azure)'), @('x', 'remove the selected resource from the map'), @('Esc', 'back'))
+    & $section 'DEPLOY GROUPS' @(
+        @("$($g.up) $($g.down)", 'select a group'), @('n', 'new group: a repository''s folder, its key, name and apps'),
+        @('e', 'edit: name, folder, repository'), @('m', 'move an app to another group (its workflow moves)'),
+        @('x', 'remove the group (its apps move to another)'), @('d', 'deploy the group to the environment selected on Home'),
+        @('a', 'deploy every group'), @('g', 'generate the workflows'), @('Esc', 'back'))
     & $section 'RUN' @(
         @('Enter', 'answer (empty = the value shown)'), @("$([string][char]0x2190) $([string][char]0x2192)", 'choose'),
         @('Space', 'pick or unpick (questions with several answers)'), @('y n', 'yes, no'),
@@ -1325,6 +1416,8 @@ function Draw-Help([int]$W, [int]$H) {
         @('g', '.\infra\generate.ps1'),
         @('a', '.\infra\azure-setup.ps1 -AddResource [-Kind sqlDatabase]'),
         @('x', '.\infra\azure-setup.ps1 -RemoveResource -Key <key>'),
+        @('e', '.\infra\azure-setup.ps1 -Deploy -Environment <env> [-Group <key> | -Key <app>]'),
+        @('k n e m x', '.\infra\azure-setup.ps1 -NewGroup | -EditGroup | -MoveApp | -RemoveGroup'),
         @('new project', '.\infra\azure-setup.ps1 -Init [-Analyze] [-SpecFile spec.json]'),
         @('analysis', '.\infra\analyze.ps1 [-Out spec.json]   (what it would suggest; changes nothing)'),
         @('import', '.\infra\import.ps1 -ResourceGroup <rg> [-List]   (what an import would suggest)'),
@@ -1382,7 +1475,7 @@ function On-Key($K) {
         elseif ($name -eq 'Esc' -or $name -eq 'Enter' -or ([string]$ch) -in @('?', 'q', 'h')) { $script:screen = $script:helpBack }
         return
     }
-    if ([string]$ch -eq '?' -and @('home', 'map', 'new') -contains $script:screen) { $script:helpBack = $script:screen; $script:helpScroll = 0; $script:screen = 'help'; return }
+    if ([string]$ch -eq '?' -and @('home', 'map', 'new', 'groups') -contains $script:screen) { $script:helpBack = $script:screen; $script:helpScroll = 0; $script:screen = 'help'; return }
     if ($script:screen -eq 'new') {
         $c = ([string]$ch).ToLower()
         if ($c -eq 'q' -or $name -eq 'Esc') { $script:quit = $true }
@@ -1414,7 +1507,30 @@ function On-Key($K) {
             $mode = $a.Mode
         }
         if ($mode -eq 'Map') { $script:screen = 'map'; $script:mapScroll = 0; return }
+        if ($mode -eq 'Groups') { $script:screen = 'groups'; return }
         Start-Run $mode
+        return
+    }
+    if ($script:screen -eq 'groups') {
+        $script:message = ''
+        $items = @(Get-GroupItems)
+        $c = [string]$ch
+        $sel = $null
+        if ($items.Count) { $sel = $items[[Math]::Min($script:groupIndex, $items.Count - 1)] }
+        $env = $script:envs[$script:envIndex]
+        if ($name -eq 'Up' -and $items.Count) { $script:groupIndex = ($script:groupIndex - 1 + $items.Count) % $items.Count }
+        elseif ($name -eq 'Down' -and $items.Count) { $script:groupIndex = ($script:groupIndex + 1) % $items.Count }
+        elseif ($name -eq 'Esc' -or $name -eq 'Back' -or $c -in @('q', 'k')) { $script:screen = 'home' }
+        elseif ($c -eq 'n') { Start-Run 'NewGroup' }
+        elseif ($c -eq 'g') { Start-Run 'Generate' }
+        elseif (-not $sel -and $c -in @('e', 'm', 'x', 'd')) { $script:message = 'no deploy group yet: n makes the first' }
+        elseif ($c -eq 'e') { Start-Run 'EditGroup' '' @('-Group', [string]$sel.key) }
+        elseif ($c -eq 'm') { Start-Run 'MoveApp' }
+        elseif ($c -eq 'x') { Start-Run 'RemoveGroup' '' @('-Group', [string]$sel.key) }
+        elseif ($c -in @('d', 'a')) {
+            if (-not $env.Saved) { $script:message = "$($env.Abbr) isn't set up yet: a deploy needs its saved answers (choose another environment on Home)"; return }
+            if ($c -eq 'd') { Start-Run 'Deploy' '' @('-Group', [string]$sel.key) } else { Start-Run 'Deploy' }
+        }
         return
     }
     if ($script:screen -eq 'map') {
