@@ -645,7 +645,9 @@ function Read-Answer([string]$Prompt, $Meta) {
         $line = [Console]::In.ReadLine()
         if ($null -eq $line) { throw 'The input ended before every question was answered.' }
         if ([Console]::IsInputRedirected -and -not $script:ui) { Write-Host $line }
-        $line = $line.Trim()
+        # A byte order mark before the first answer: Windows PowerShell's .NET writes one at the start of a redirected
+        # input when its console's input is UTF-8 (lazybicep in a UTF-8 terminal). Not part of the answer.
+        $line = $line.TrimStart([char]0xFEFF).Trim()
         # Asked again after '<': Enter keeps what was answered before (lazybicep fills it in instead).
         if (-not $line -and -not $script:ui -and $script:previous -and $script:previous.Prompt -eq $Prompt -and $script:previous.Answer) { $line = [string]$script:previous.Answer }
         if ($line -eq '<') {

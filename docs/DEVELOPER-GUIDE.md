@@ -4,7 +4,7 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.4.2) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.5.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
@@ -14,6 +14,8 @@ What you get:
 - **Agent-ready** — an agent prepares an environment's answers and checks them offline (`-Answers`, `-Validate`); a person starts it.
 - **No secrets** — every app signs in as its own managed identity, Entra-only SQL, keyless Service Bus and storage, Key Vault for what remains, GitHub → Azure trust over OIDC.
 - **Generated GitHub Actions** — deploy workflows per app and build/CI workflows, all from the map.
+- **One setup across several repositories** — a solution split into a backend and a client apps repository stays one map: the apps are grouped by the repository they deploy from (deploy groups), and each group's workflows go to its repository.
+- **Deploy from here** — the apps' workflows started on GitHub and watched, every repository in order, from the UI, VS Code or one command.
 - **Cost estimate** — every mode shows the estimated monthly cost from Azure list prices (EUR by default).
 
 The pieces:
@@ -22,7 +24,7 @@ The pieces:
 | --- | --- | --- |
 | `initintoproject.exe` / `.ps1` | LazyBicep repo | Copies the kit into a project, or updates it |
 | `lazybicep.exe` / `lazybicep.ps1` | Project root and `infra\` | Terminal UI over everything below |
-| `azure-setup.ps1` | `infra\` | The engine: dry run, check, start, remove, add/remove resource, new project |
+| `azure-setup.ps1` | `infra\` | The engine: dry run, check, start, remove, add/remove resource, new project, deploy groups, deploy |
 | `generate.ps1` | `infra\` | Builds `main.bicep` and `.github/workflows` from the map |
 | `analyze.ps1` | `infra\` | Reads the solution and suggests resources |
 | `import.ps1` | `infra\` | Reads existing Azure resource groups and suggests a map (read-only) |
@@ -81,6 +83,11 @@ cd D:\Development\Netmedia\LazyBicep
 
 - The folder is created if missing. If the target is not named `infra`, `infrastructure`, `iac`, `azure`, `bicep` or `deploy`, it asks: create `<Target>\infra` (Yes, default) or put the kit directly into `<Target>` (No).
 - `lazybicep.exe` is also placed in the project root, so the UI starts from either place.
+- **A solution in several repositories** (a backend repository and a client apps repository): the kit goes into the Netmedia workspace, the folder above them. `initintoproject` asks when you point it at a repository inside a workspace (in the repository, or in the workspace); `-Layout workspace` says it in advance. Then the repositories become deploy groups ([scenario 15](#15-a-solution-in-several-repositories-deploy-groups)).
+
+```powershell
+.\initintoproject.exe D:\Development\Netmedia\Shop\shop-backend\infra -Layout workspace   # the kit into D:\Development\Netmedia\Shop\infra
+```
 
 **Or from VS Code**, without a clone of LazyBicep: with the extension installed, open the project's folder. The LazyBicep view offers **Add LazyBicep to this project**, which runs the extension's own copy of `initintoproject` (see [The VS Code extension](#the-vs-code-extension)).
 
@@ -119,14 +126,17 @@ On Home, each environment with saved answers shows **✓** when they are complet
 | Screen | What you see | Keys |
 | --- | --- | --- |
 | **New** (no map yet) | Prompt to start a project | `n` new project, `?` help, `q` quit |
-| **Home** | Environments, actions, the selected environment's resources and what each connects to | ↑↓ environment, `Tab` environments ↔ actions, `Enter` run action, `d` dry run, `c` check, `s` start, `r` remove all, `p` prepare answers, `g` generate, `a` add resource, `x` remove resource, `m` map, `t` refresh token on/off, `?` help, `q` quit |
+| **Home** | Environments, actions, the selected environment's resources and what each connects to | ↑↓ environment, `Tab` environments ↔ actions, `Enter` run action, `d` dry run, `c` check, `s` start, `r` remove all, `p` prepare answers, `g` generate, `a` add resource, `x` remove resource, `e` deploy, `m` map, `k` deploy groups, `t` refresh token on/off, `?` help, `q` quit |
 | **Map** | Every resource in detail: naming, kind, Azure type, Bicep params, cost, app settings, secrets, connections; then domains, GitHub, live checks, steps | ↑↓ resource, `PgUp`/`PgDn` scroll, `a` add, `x` remove selected, `Esc` back |
+| **Deploy groups** (`k`) | Each group's repository, folder, `deploy-<group>.yml` and apps; per environment its branch and whether its app registration is set up | ↑↓ group, `n` new, `e` edit, `m` move an app, `x` remove, `d` deploy the group to the environment selected on Home, `a` deploy every group, `g` generate, `Esc` back |
 | **Run** | Step progress, resource states, log, and the current question at the bottom | `Enter` answer (empty = default shown), ←→ choose, `Space` toggle (multi-select), `y`/`n`, `<` previous question, `PgUp`/`PgDn`/`Home`/`End` scroll log, `Esc` stop (asked first); when done `Enter`/`Esc` back |
 
 The `t` toggle is the same as `-RefreshToken`: it re-sets the Static Web App deployment token in GitHub, e.g. after you reset it in the portal.
 
 - **`p` Prepare answers** writes the selected environment's answers (`infra\environments\<env>.json`) from the defaults, without a run. Names follow the naming rules; sizes and choices come from the map. The Run screen then lists what only you know, such as the subscription, the SQL admin and the budget. Answer those in the file, then press `p` again: when nothing is open, the environment shows ✓ and its Start needs only the typed `start <env>`. No Azure call.
 - **`g` Generate** makes `main.bicep` and the deploy workflows from the map again, after you changed `infra\infra.map.json` by hand. Commit what changed. No Azure call.
+- **`e` Deploy** starts the apps' deploy workflows on GitHub for the selected environment and watches them ([scenario 16](#16-deploy-the-apps-from-here)). It shows each branch's last commit first, then asks.
+- **`k` Deploy groups** shows how the apps are split over the repositories, and changes it ([scenario 15](#15-a-solution-in-several-repositories-deploy-groups)).
 
 ### Screens
 
@@ -160,6 +170,10 @@ The screenshots come from a demo project (the example spec, "Contoso Shop") and 
 
 ![LazyBicep finished dry run with open items](images/tui-run-done.png)
 
+**Deploy groups** (`k`) — the demo as a workspace above two repositories: the APIs deploy from `contoso/shop-backend`, the web app from `contoso/shop-clientapps`. On the right the selected group: its repository, folder and workflows, its apps, and each environment's branch and app registration.
+
+![LazyBicep Deploy groups screen with the Backend group selected](images/tui-deploy-groups.png)
+
 ## The VS Code extension
 
 The same work from VS Code:
@@ -188,7 +202,7 @@ git pull
 Then reload the editor's window (**Developer: Reload Window**). To update, run `git pull` and `.\install-vscode.exe` again. On macOS and Linux, use `./install-vscode.sh`.
 
 Without a clone:
-- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.4.2 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.4.2.vsix`.
+- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.5.0 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.5.0.vsix`.
 - In VS Code itself: Extensions → `...` → **Install from VSIX...**.
 
 Then open the project's folder, the one with `infra\`, and trust it when VS Code asks. The extension doesn't run in an untrusted workspace, because it runs the project's scripts.
@@ -239,6 +253,7 @@ The screenshots come from the Contoso Shop demo, with fake Azure and GitHub CLIs
 | --- | --- | --- |
 | **Environments** | Each environment that has answers in `infra\environments\`: **complete** (✓), or **N open** (⚠) with how many answers are still missing | Hover for two buttons: **Show plan** and **Prepare answers**. Right-click for the runs (below) |
 | **Resources** | Every resource of the map: its key and its catalog kind. Expand one to see what it connects to (→ out, ← in) | Click to open the map at that resource. Right-click for **Remove resource from the map** |
+| **Deploy groups** | Each deploy group with its repository, and its apps; **none: one repository** when every app deploys from this one | On the section: **New deploy group**. On a group: **Deploy this group to an environment** (🚀), **Edit**, **Remove**. On an app: **Move** to another group |
 | **Catalog** | The kinds you can add (the kit's and the project's own) | **+** on a kind adds a resource of that kind |
 
 The view follows the files: the resources and the catalog when the map or the catalog changes, the environments' state after each validation (on save), and everything on **Refresh** and after a run.
@@ -281,6 +296,12 @@ Every command is in the Command Palette (`Ctrl+Shift+P`, type `LazyBicep`). The 
 | Add resource | title `...`, catalog kind **+** | `-Ui -AddResource [-Kind <kind>]` | the map, then generates |
 | Remove resource from the map | resource menu | `-Ui -RemoveResource -Key <key>` | the map, then generates |
 | New project | title `...`, the view without a map | `-Ui -Init`: ask, from the solution, from Azure, from a Bicep template or a spec | creates the map |
+| Deploy the apps to an environment | environment menu, title `...`, Deploy groups menu | `-Ui -Deploy -Environment <env>` | nothing in Azure itself: starts the deploy workflows on GitHub (your `gh` sign-in), after the confirmation |
+| Deploy this group to an environment | deploy group: 🚀, menu | `-Ui -Deploy -Environment <env> -Group <key>` | as Deploy, that group only |
+| New deploy group | Deploy groups: its button, menu; title `...` | `-Ui -NewGroup`: the repository's folder, key, name and apps asked | the map, then generates |
+| Edit deploy group | deploy group menu | `-Ui -EditGroup -Group <key>`: name, folder, repository | the map, then generates |
+| Move an app to another deploy group | app in a group: ⇄, menu | `-Ui -MoveApp -Key <app> -Group <key>` | the map, then generates (the workflow moves) |
+| Remove deploy group | deploy group menu | `-Ui -RemoveGroup -Group <key>`: where its apps go asked | the map, then generates; its answers per environment |
 | Refresh | title ↻ | reads the files again | nothing |
 | Add LazyBicep to this project | the view in a folder without LazyBicep | the extension's `initintoproject.ps1 <folder>\infra` | the kit into `infra\`, `lazybicep.exe` into the folder |
 | Update the kit (infra/) to the extension's | title `...`; offered when the project's kit is older | the extension's `initintoproject.ps1 <folder>\infra -Update` | the kit's files in `infra\` (the project's stay) |
@@ -318,7 +339,7 @@ The extension then runs `-Start -Environment <env> -Confirm <typed> -PlanHash <h
 
 Right-click an environment for its runs. They are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`), so both behave the same.
 
-![The right-click menu of an environment: Dry run, Check, Start, Start with the deployment tokens set again, Show plan, Prepare answers, Remove all](images/vscode-environment-menu.png)
+![The right-click menu of an environment: Dry run, Check, Start, Start with the deployment tokens set again, Show plan, Deploy, Prepare answers, Remove all](images/vscode-environment-menu.png)
 
 **Start, with the Static Web Apps' deployment tokens set again** is the same Start with `-RefreshToken`, lazybicep's `t`. Use it after you reset a Static Web App's deployment token in the portal, when its deploy workflow fails with a token error. A map without a Static Web App gets a message instead.
 
@@ -674,7 +695,35 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 3. Test with `.\infra\generate.ps1` and a dry run, then open a PR to LazyBicep.
 4. In the project: `initintoproject.ps1 <project>\infra -Update`, then `-AddResource -Kind <kind>`.
 
-### 15. Other options
+### 15. A solution in several repositories (deploy groups)
+
+A solution split into repositories (`shop-backend`: the APIs, the functions, the migrations; `shop-clientapps`: the front ends) is still one setup: one map, one set of environments, one `main.bicep` in the workspace above them. Its apps are grouped by the repository their code is in, one group per repository.
+
+- **UI:** `k` → `n` for each repository: pick its folder (the workspace's repositories not in a group yet), a key and a name, then tick its apps. The first group of a project without groups also makes one for the apps it doesn't take, in the project folder's own repository.
+- **Script:** `.\infra\azure-setup.ps1 -NewGroup [-Group <key>] [-GroupName <name>] [-GroupFolder <folder>] [-GroupApps a,b]`; `-EditGroup -Group <key>`, `-MoveApp -Key <app> -Group <key>`, `-RemoveGroup -Group <key> [-MoveTo <key>]`.
+- **VS Code:** the Project view's **Deploy groups**.
+
+What changes:
+
+- **Each group's workflows go to its repository** (`<folder>\.github\workflows`), with `deploy-<group>.yml`, which deploys all of the group's apps in order. Commit them there; `generate.ps1` names the repositories.
+- **A Start sets up the GitHub side per group:** its own app registration (`<prefix>-<sub>-<group>-deploy-<env>`) with the deploy roles of its own apps, its GitHub environment, variables, tokens and ruleset, in its repository. A group of Static Web Apps only needs no registration.
+- **Each group can deploy an environment from its own branch:** asked in the Start, saved under `deployGroups.<key>.branch` in the answers when it differs from the environment's.
+- **Moving an app** moves its workflow to the other repository; run a Start so the new group's registration gets its roles.
+- **Removing a group** moves its apps to another, deletes its generated workflows and takes it out of the answers. Its GitHub environments and app registrations stay: the run gives the command to delete each.
+
+![The demo as a workspace: the Backend group with its apps, workflows and branches](images/tui-deploy-groups.png)
+
+### 16. Deploy the apps from here
+
+The deploy workflows run by themselves on a push to an environment's branch ([scenario 9](#9-deploy-code-with-the-generated-workflows)). To deploy without a push, or every repository together, start them from here. It uses your GitHub CLI sign-in (`gh auth login`); GitHub itself never deploys across repositories.
+
+- **UI:** Home → `e` (the selected environment), or `k` → `d` (one group) / `a` (all).
+- **Script:** `.\infra\azure-setup.ps1 -Deploy -Environment test [-Group <key> | -Key <app>] [-DryRun]`.
+- **VS Code:** **Deploy the apps to an environment** (environment menu), **Deploy this group** (a deploy group's 🚀).
+
+It shows each repository's branch and last commit first, then asks: `Deploy to test?`, production by typing `deploy production`. The groups run in order: a group whose apps use another group's apps (the front end calls the API) goes after it, the others at the same time. Without deploy groups each app's own workflow runs, the apps that migrate a database first. A failed run stops the runs after it; what already deployed stays. Exit 0 when everything deployed, 1 when something didn't (the log names it with the command for its run), 4 when not confirmed.
+
+### 17. Other options
 
 - `-Currency USD` (or GBP…) — cost estimate currency; EUR by default.
 - `-RefreshToken` (UI: `t`; VS Code: the environment menu's **Start, with the Static Web Apps' deployment tokens set again**) — re-set the Static Web App deployment token in GitHub.
@@ -703,6 +752,9 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Is a second Start safe? | Yes — idempotent; same answers change nothing |
 | A Start stops with exit 3 | The saved answers are incomplete (`-Validate -Environment <env>` lists them) or Azure or GitHub refused one (a name taken, a branch missing, a subscription you can't see): the Start names it |
 | A Start stops with exit 5 ("the plan changed") | Azure changed since the summary was read: read the new summary, then confirm it (new `-PlanHash`) |
+| Deploy stops: "GitHub CLI is not installed or not signed in" | `gh auth login` with an account that can run the repositories' workflows |
+| A deploy group's workflow fails at the Azure login | The group has no app registration in that environment yet: run a Start of the environment (after a new group or a moved app) |
+| `-Validate`: "deployGroups <key>: repo ..., but <folder> is a checkout of ..." | The group's folder is a clone of another repository: fix the group's `repo` (`k` → `e`) or clone the right one there |
 | The VS Code extension shows nothing | Open the folder that has `infra\` and trust it; check the *LazyBicep* output |
 | A run stops: "the project's kit ... speaks -Ui protocol ..." | The kit is newer than the extension: install the `.vsix` of the kit's version |
 | The LazyBicep icon is in every folder | It offers to add LazyBicep there; right-click the icon → **Hide** for a folder that doesn't need it |
@@ -733,6 +785,11 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Remove resource | `.\infra\azure-setup.ps1 -RemoveResource -Key <key>` | Map → `x` |
 | Add a container app | `.\infra\azure-setup.ps1 -AddResource -Kind containerApp`, then push its workflow and Start | `a` |
 | Take a container app offline | `az containerapp ingress disable -g <rg> -n <app>` (never turn its sign-in off) | — |
+| Deploy the apps | `.\infra\azure-setup.ps1 -Deploy -Environment <env> [-Group <key> \| -Key <app>]` | `e`; `k` → `d` / `a` |
+| New deploy group | `.\infra\azure-setup.ps1 -NewGroup` | `k` → `n` |
+| Edit / remove a deploy group | `.\infra\azure-setup.ps1 -EditGroup -Group <key>` / `-RemoveGroup -Group <key>` | `k` → `e` / `x` |
+| Move an app to another group | `.\infra\azure-setup.ps1 -MoveApp -Key <app> -Group <key>` | `k` → `m` |
+| Kit into a workspace | `<LazyBicep>\initintoproject.exe <workspace>\<repo>\infra -Layout workspace` | — |
 | Regenerate bicep + workflows | `.\infra\generate.ps1` | automatic after `a` / `x`; `g` after a hand edit |
 | Help | `<script> -Help` | `?` |
 | VS Code extension | `<LazyBicep>\install-vscode.exe` (after `git pull`), or the release's `lazybicep-<version>.vsix` | — |
