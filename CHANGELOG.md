@@ -4,7 +4,7 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## Unreleased (0.5.0: deploy groups, one setup across several repositories)
+## 0.5.0 (2026-12-04; deploy groups, one setup across several repositories)
 
 The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). All five steps are in:
 
@@ -39,6 +39,10 @@ The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). All five steps a
   environment.
 - A map without `deployGroups` makes the same workflows as before, byte for byte, and the same single app
   registration and GitHub environment.
+- **Fixed:** in a terminal whose input is UTF-8, a run's first answer in the terminal UI was refused (Windows
+  PowerShell puts a byte order mark before it: "No such subscription."). The setup ignores it now.
+- **The developer guide:** a solution in several repositories (scenario 15) and deploying from here (16), the
+  Deploy groups screen, the VS Code commands, troubleshooting and the cheat sheet.
 
 ## 0.4.2 (2026-12-04; the terminal UI and VS Code do the same work)
 

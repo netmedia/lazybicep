@@ -10,8 +10,10 @@ Internal, not in the Marketplace. From a clone of LazyBicep: `git pull`, then `.
 (VS Code, Insiders, Cursor, Windsurf, VSCodium; `-Editor code` for one, `-Uninstall`; `./install-vscode.sh` on macOS
 and Linux). It installs `vscode/lazybicep.vsix`. Every GitHub release carries the same as `lazybicep-<version>.vsix`.
 
-## What it does (0.4.2)
+## What it does (0.5.0)
 
+- **0.5.0:** **Deploy groups** in the Project view (a solution in several repositories: each group's repository and
+  apps; new, edit, move an app, remove, deploy a group) and **Deploy the apps to an environment**.
 - **0.4.2:** the environment menu's **Start, with the Static Web Apps' deployment tokens set again** (`-RefreshToken`,
   lazybicep's `t`), for a token reset in the portal.
 

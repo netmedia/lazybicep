@@ -845,6 +845,20 @@ Test-That '-Ui: an answer is read as UTF-8 (a title with C and z carons reaches 
         Update-Generated
     }
 }
+Test-That '-Ui: a byte order mark before the first answer is not part of it (lazybicep in a UTF-8 terminal)' {
+    $mapPath = Join-Path $shop 'infra\infra.map.json'
+    $before = [IO.File]::ReadAllText($mapPath)
+    try {
+        $r = Invoke-Kit $shop @('-Ui', '-AddResource', '-Kind', 'storageQueue') ("$([char]0xFEFF)Orders`n" + ("`n" * 15)) -Utf8Stdin
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $added = @((Read-JsonFile $mapPath).resources | Where-Object { $_.kind -eq 'storageQueue' })
+        if (-not $added.Count) { return 'no storage queue added' }
+        if ([string]$added[0].title -cne 'Orders') { return "title: [$($added[0].title)] (expected Orders)" }
+    } finally {
+        [IO.File]::WriteAllText($mapPath, $before, $utf8)
+        Update-Generated
+    }
+}
 Test-That 'infra.map.json names its schema first (an editor uses the project''s own)' {
     $first = (Get-Content (Join-Path $shop 'infra\infra.map.json') -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | Select-Object -First 1
     if ($first.Name -ne '$schema' -or $first.Value -ne './infra.map.schema.json') { return "first: $($first.Name) = $($first.Value)" }

@@ -170,4 +170,26 @@ Set-Content (Join-Path $api 'appsettings.json') @'
 $f = Invoke-Tui $sol ('n,' + $answers)
 Save-Png (Find-Frame $f 'Secrets of') 'tui-new-analyze'
 
+# 5. Deploy groups: the demo as a workspace above two repositories, the APIs in one, the web app in the other.
+$groups = New-Demo 'groups' -Map
+foreach ($r in @('backend', 'clientapps')) {
+    $dir = Join-Path $groups $r
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    & git -C $dir init -q 2>$null
+    & git -C $dir remote add origin "https://github.com/contoso/shop-$r.git" 2>$null
+}
+$mapFile = Join-Path $groups 'infra\infra.map.json'
+$m = Get-Content $mapFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$m | Add-Member -NotePropertyName deployGroups -NotePropertyValue @(
+    [pscustomobject][ordered]@{ key = 'backend'; name = 'Backend'; folder = 'backend'; repo = 'contoso/shop-backend'; apps = @('api', 'adminApi') },
+    [pscustomobject][ordered]@{ key = 'clientapps'; name = 'Client apps'; folder = 'clientapps'; repo = 'contoso/shop-clientapps'; apps = @('web') })
+[IO.File]::WriteAllText($mapFile, ($m | ConvertTo-Json -Depth 50), (New-Object Text.UTF8Encoding $false))
+Push-Location $groups
+try {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File infra\generate.ps1 -Quiet | Out-Null
+    & powershell -NoProfile -ExecutionPolicy Bypass -File infra\azure-setup.ps1 -Answers -Environment test | Out-Null
+} finally { Pop-Location }
+$f = Invoke-Tui $groups 'k,snap,q'
+Save-Png (Find-Frame $f 'deploy-backend.yml') 'tui-deploy-groups'
+
 Write-Host "done: $Out (the work folder $work can go)"
