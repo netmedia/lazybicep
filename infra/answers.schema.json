@@ -20,6 +20,15 @@
     },
     "repo": { "type": "string", "pattern": "^[\\w.-]+/[\\w.-]+$", "description": "The GitHub repository, owner/name." },
     "branch": { "type": "string", "pattern": "^(-|[A-Za-z0-9._/-]+)$", "description": "The branch that deploys to this environment ('-' = manual runs only; never '-' for prod). The GitHub environment's name is naming.json's (prod: production)." },
+    "deployGroups": {
+      "type": "object",
+      "description": "With the map's deploy groups: the branch each group's repository deploys this environment from, when it isn't the branch above (the client apps' main).",
+      "additionalProperties": {
+        "type": "object",
+        "properties": { "branch": { "type": "string", "pattern": "^[A-Za-z0-9._/-]+$" } },
+        "additionalProperties": false
+      }
+    },
     "budget": { "type": "string", "pattern": "^(-|[1-9][0-9]*)$", "description": "Monthly budget in the subscription's billing currency, a whole amount; '-' for none." },
     "budgetEmails": { "type": "string", "description": "Who gets the budget's mails, comma-separated (needed with a budget)." },
     "names": {

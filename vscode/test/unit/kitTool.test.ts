@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bundledKit, existingInfra, hasKit, initArgs, kitState, needsGenerate } from '../../src/kitTool';
+import { bundledKit, existingInfra, hasKit, initArgs, kitState, needsGenerate, workspaceAbove, workspaceRepos } from '../../src/kitTool';
 
 const temps: string[] = [];
 const temp = () => {
@@ -75,10 +75,43 @@ describe('initintoproject from the extension', () => {
   it('the target is <folder>/infra itself, so it asks nothing; -Update for an update', () => {
     expect(initArgs(path.join('C:', 'p'), false)).toEqual([path.join('C:', 'p', 'infra')]);
     expect(initArgs(path.join('C:', 'p'), true)).toEqual([path.join('C:', 'p', 'infra'), '-Update']);
+    expect(initArgs(path.join('C:', 'ws'), false, 'workspace')).toEqual([path.join('C:', 'ws', 'infra'), '-Layout', 'workspace']);
   });
 
   it('after -Update: main.bicep changes with the new kit, or not', () => {
     expect(needsGenerate("  ! main.bicep changes with this kit: run .\\infra\\generate.ps1, then a dry run shows what that means in Azure.")).toBe(true);
     expect(needsGenerate('  ✓ main.bicep is still what the map makes.')).toBe(false);
+  });
+});
+
+describe('a Netmedia workspace (deploy groups)', () => {
+  const repo = (dir: string) => fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+
+  it("its repositories: the git repositories one level down, or workspace.json's (but its own '.')", () => {
+    const ws = temp();
+    repo(path.join(ws, 'backend'));
+    repo(path.join(ws, 'clientapps'));
+    fs.mkdirSync(path.join(ws, 'docs'));
+    expect(workspaceRepos(ws)).toEqual(['backend', 'clientapps']);
+    fs.writeFileSync(path.join(ws, 'workspace.json'), JSON.stringify({ repos: [{ path: '.' }, { path: 'API' }, { path: 'ClientApps\\' }] }));
+    expect(workspaceRepos(ws)).toEqual(['API', 'ClientApps']);
+  });
+
+  it('a repository is no workspace (its submodules neither); a repository in one finds it', () => {
+    const ws = temp();
+    repo(path.join(ws, 'backend'));
+    repo(path.join(ws, 'backend', 'sub'));
+    expect(workspaceRepos(path.join(ws, 'backend'))).toEqual([]);
+    expect(workspaceAbove(path.join(ws, 'backend'))).toBeUndefined(); // one repository only, no workspace.json
+    repo(path.join(ws, 'clientapps'));
+    expect(workspaceAbove(path.join(ws, 'backend'))).toBe(ws);
+    expect(workspaceAbove(ws)).toBeUndefined(); // the workspace itself
+  });
+
+  it('a single-repo workspace.json beside one repository marks the workspace', () => {
+    const ws = temp();
+    repo(path.join(ws, 'app'));
+    fs.writeFileSync(path.join(ws, 'workspace.json'), '{ "repos": [{ "path": "app" }] }');
+    expect(workspaceAbove(path.join(ws, 'app'))).toBe(ws);
   });
 });

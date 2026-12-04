@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { defaultShell, runKit } from './kit';
 import { KitError, Problem, ValidateResult, locate, parseValidateOutput, placeProblems } from './problems';
 import { envOfFile, isGenerated, readKitVersion, readMap, staticWebApps, validateSupport } from './project';
-import { BundledKit, bundledKit, existingInfra, hasKit, kitState, needsGenerate, runInit } from './kitTool';
+import { BundledKit, Layout, bundledKit, existingInfra, hasKit, kitState, needsGenerate, runInit, workspaceAbove, workspaceRepos } from './kitTool';
 import { ValidateQueue } from './queue';
 import { RunLock } from './lock';
 import { PlanPanels } from './planView';
@@ -59,27 +59,42 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
         void vscode.window.showErrorMessage('LazyBicep: this extension carries no kit (kit/ is missing: build it with npm run build).');
         return false;
       }
-      if (hasKit(folder)) {
-        void vscode.window.showInformationMessage(`LazyBicep: ${folder} has LazyBicep already; Update the kit brings it to ${bundled.version}.`);
+      // The layout: a workspace folder (its repositories below) takes the kit for all of them; a repository inside a
+      // workspace asks whether the kit goes into it or into the workspace (initintoproject's rule, -Layout given).
+      const repos = workspaceRepos(folder);
+      const above = workspaceAbove(folder);
+      let target = folder;
+      let layout: Layout | undefined = repos.length ? 'workspace' : above ? 'repo' : undefined;
+      if (hasKit(folder) || (above && hasKit(above))) {
+        const there = hasKit(folder) ? folder : (above as string);
+        void vscode.window.showInformationMessage(`LazyBicep: ${there} has LazyBicep already; Update the kit brings it to ${bundled.version}.`);
         return true;
       }
       if (adding) return false;
       if (ask) {
         const there = existingInfra(folder);
         const detail = [
-          `Copies the LazyBicep kit ${bundled.version} into ${path.join(folder, 'infra')} (the scripts, the catalog, naming.json) and lazybicep.exe into ${folder}: initintoproject, from this extension.`,
+          above
+            ? `${folder} is a repository in the workspace ${above}. In this repository: LazyBicep for its apps only. In the workspace: one setup for the whole solution, each repository a deploy group that deploys its own apps (infra in ${above}).`
+            : `Copies the LazyBicep kit ${bundled.version} into ${path.join(folder, 'infra')} (the scripts, the catalog, naming.json) and lazybicep.exe into ${folder}: initintoproject, from this extension.`,
+          repos.length ? `A workspace: one setup for its repositories ${repos.join(', ')}; group their apps into deploy groups (deployGroups in the map), each group's workflows go to its repository.` : '',
           there.length ? `infra already has ${there.slice(0, 6).join(', ')}${there.length > 6 ? ', ...' : ''}: those stay. New project can import a Bicep template from there.` : '',
           'Then New project starts the map. Nothing in Azure changes.',
         ].filter(Boolean).join('\n\n');
-        const pick = await vscode.window.showInformationMessage('Add LazyBicep to this project?', { modal: true, detail }, 'Add LazyBicep');
-        if (pick !== 'Add LazyBicep') return false;
+        const choices = above ? ['In this repository', 'In the workspace'] : ['Add LazyBicep'];
+        const pick = await vscode.window.showInformationMessage('Add LazyBicep to this project?', { modal: true, detail }, ...choices);
+        if (!pick) return false;
+        if (pick === 'In the workspace' && above) {
+          target = above;
+          layout = 'workspace';
+        }
       }
       adding = true;
       let r;
       try {
         r = await vscode.window.withProgress(
           { location: vscode.ProgressLocation.Notification, title: `LazyBicep: adding the kit ${bundled.version} to the project` },
-          () => runInit(folder, shell(), bundled, false),
+          () => runInit(target, shell(), bundled, false, layout),
         );
       } catch (e) {
         output.appendLine(`initintoproject: can't run ${shell()}: ${(e as Error).message}`);
@@ -89,14 +104,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
       } finally {
         adding = false;
       }
-      output.appendLine(`> initintoproject.ps1 ${path.join(folder, 'infra')} (exit ${r.code})`);
+      output.appendLine(`> initintoproject.ps1 ${path.join(target, 'infra')}${layout ? ` -Layout ${layout}` : ''} (exit ${r.code})`);
       output.append(r.stdout);
       if (r.stderr.trim()) output.appendLine(r.stderr.trim());
-      if (r.code !== 0 || !hasKit(folder)) {
+      if (r.code !== 0 || !hasKit(target)) {
         output.show(true);
         void vscode.window.showErrorMessage(`LazyBicep: initintoproject stopped (exit ${r.code}): see the output.`);
         return false;
       }
+      if (target !== folder && !isWorkspaceFolder(target)) {
+        // The kit went into the workspace above the folder that is open: LazyBicep works there.
+        void vscode.window
+          .showInformationMessage(`LazyBicep ${bundled.version} is in ${path.join(target, 'infra')}. Open the workspace ${target} to start the map.`, 'Open the workspace')
+          .then((pick) => pick && vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(target)));
+        return true;
+      }
+      folder = target;
       if (isWorkspaceFolder(folder)) {
         await begin(folder);
         void vscode.commands.executeCommand('workbench.view.extension.lazybicep');

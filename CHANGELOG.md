@@ -4,6 +4,22 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
+## Unreleased (0.5.0: deploy groups, one setup across several repositories)
+
+The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). Steps 1 and 2 of 5 are in:
+
+- **The workspace layout:** `initintoproject` puts the kit into the Netmedia workspace above the solution's
+  repositories (`-Layout workspace`; its repositories from `workspace.json`, else the git repositories one level
+  down) and asks for a repository inside a workspace: in it, or in the workspace. VS Code's Add LazyBicep asks the
+  same (In this repository / In the workspace).
+- **Deploy groups** (`deployGroups` in the map, `infra/LAZYBICEP.md`): the apps grouped by the repository their code
+  is in. Each group's workflows go to its repository, with the routing written in (no `infra/route.ps1` there) and
+  `workflow_call`; `deploy-<group>.yml` deploys the group's apps in order (the migrating ones first,
+  `deploy.after`). A group may deploy an environment from its own branch (`deployGroups.<key>.branch` in the
+  answers). `-Validate` checks each group's folder is a checkout of its `repo`; removing an app takes it out of its
+  group.
+- A map without `deployGroups` makes the same workflows as before, byte for byte.
+
 ## 0.4.2 (2026-12-04; the terminal UI and VS Code do the same work)
 
 The terminal UI and the VS Code extension do the same work now.

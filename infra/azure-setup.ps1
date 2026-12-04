@@ -3570,6 +3570,11 @@ function Invoke-RemoveResource {
     }
     $map.github.deployRoles = @($map.github.deployRoles | Where-Object { $_ -and -not (& $unusedRegistry $_) })
     $map.github.tokenSecrets = @($map.github.tokenSecrets | Where-Object { $_ -and $_.resource -ne $k })
+    # Its deploy group: the app leaves it (the group stays, empty too: its repository may get another app).
+    foreach ($g in @($map.deployGroups | Where-Object { $_ -and @($_.apps) -contains $k })) {
+        $g.apps = @($g.apps | Where-Object { $_ -and $_ -ne $k })
+        Note "deploy group $($g.key): $k (its workflow goes with the next generate)"
+    }
     foreach ($dm in @($map.domains | Where-Object { $_.resource -eq $k })) { Note "custom domain $($dm.answer)" }
     $map.domains = @($map.domains | Where-Object { $_.resource -ne $k })
     $map.live = @($map.live | Where-Object { $_.resource -ne $k })
@@ -4703,6 +4708,20 @@ function Invoke-Validate {
             if ($def.kind -and -not (Test-Path (Join-Path $infra "catalog\$($def.kind).json"))) { $mapProblems += "$($def.key): kind $($def.kind) has no blueprint (infra/catalog/$($def.kind).json)" }
             if ($def.type -and -not $naming.types.PSObject.Properties[[string]$def.type]) { $mapProblems += "$($def.key): naming type $($def.type) is not in infra/naming.json" }
         }
+        # The deploy groups' repositories (generate.ps1 checks the groups themselves): each folder checked out here,
+        # a git repository whose origin is the group's repo.
+        foreach ($g in @($map.deployGroups | Where-Object { $_ })) {
+            $folder = [string]$g.folder
+            if (-not $folder) { $folder = '.' }
+            $dir = Join-Path $root $folder
+            if (-not (Test-Path $dir -PathType Container)) { $mapProblems += "deployGroups $($g.key): no folder $folder (its repository's checkout, from $root): its workflows can't be written"; continue }
+            $o = Invoke-Native 'git' @('-C', $dir, 'remote', 'get-url', 'origin')
+            if ($o.Code -ne 0) { $mapProblems += "deployGroups $($g.key): $folder is not a git repository with an origin"; continue }
+            $origin = ''
+            if ($o.Text -match 'github\.com[:/](.+?)(\.git)?\s*$') { $origin = $Matches[1] }
+            if (-not $g.repo) { $mapProblems += "deployGroups $($g.key): no repo (owner/name; its folder's origin is $(if ($origin) { $origin } else { $o.Text.Trim() }))" }
+            elseif ($origin -ne [string]$g.repo) { $mapProblems += "deployGroups $($g.key): repo $($g.repo), but $folder is a checkout of $(if ($origin) { $origin } else { $o.Text.Trim() })" }
+        }
         # generate.ps1 -Check: main.bicep and the deploy workflows are what the map makes.
         if (-not $NoBuild) { try {
             & (Join-Path $infra 'generate.ps1') -Check -Quiet
@@ -5406,8 +5425,9 @@ function Invoke-Setup {
     foreach ($k in $script:choices.Keys) { $answers[$k] = $script:choices[$k] }
     $answers.names = $names
     $answers.groups = $groups
-    # Kept as they are: the schema an editor checks the file with, and the tenant prepared answers name.
-    foreach ($k in @('$schema', 'tenantId')) { if ($saved -and -not $script:fromCopy -and $saved.PSObject.Properties[$k]) { $answers[$k] = $saved.$k } }
+    # Kept as they are: the schema an editor checks the file with, the tenant prepared answers name, and the branch
+    # of each deploy group that doesn't deploy from the environment's (asked per group with the GitHub steps later).
+    foreach ($k in @('$schema', 'tenantId', 'deployGroups')) { if ($saved -and -not $script:fromCopy -and $saved.PSObject.Properties[$k]) { $answers[$k] = $saved.$k } }
     $answers = Get-OrderedLike $answers $saved
 
     $newJson = ConvertTo-Json -InputObject $answers -Depth 10 -Compress
