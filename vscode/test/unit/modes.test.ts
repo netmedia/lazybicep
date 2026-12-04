@@ -6,6 +6,10 @@ describe('the switches of a run', () => {
     expect(modeArgs('Start', 'test')).toEqual(['-Ui', '-Start', '-Interactive', '-Environment', 'test']);
   });
 
+  it("Start with the deployment tokens set again (lazybicep's t): the same Start, -RefreshToken after", () => {
+    expect(modeArgs('Start', 'test', ['-RefreshToken'])).toEqual(['-Ui', '-Start', '-Interactive', '-Environment', 'test', '-RefreshToken']);
+  });
+
   it('the other modes as the setup has them, the environment and the extras after', () => {
     expect(modeArgs('DryRun', 'test')).toEqual(['-Ui', '-DryRun', '-Environment', 'test']);
     expect(modeArgs('Remove', 'prod')).toEqual(['-Ui', '-Remove', '-Environment', 'prod']);

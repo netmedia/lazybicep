@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { compareVersions, envOfFile, isGenerated, linksOf, readCatalogKind, readKitVersion, readMap, validateSupport } from '../../src/project';
+import { compareVersions, envOfFile, isGenerated, linksOf, readCatalogKind, readKitVersion, readMap, staticWebApps, validateSupport } from '../../src/project';
 
 const repo = join(__dirname, '..', '..', '..');
 const map = readMap(readFileSync(join(__dirname, '..', 'fixtures', 'infra.map.json'), 'utf8'));
@@ -87,5 +87,12 @@ describe('envOfFile', () => {
     expect(envOfFile('infra\\environments\\prod.json')).toBe('prod');
     expect(envOfFile('infra/infra.map.json')).toBeUndefined();
     expect(envOfFile('infra/environments/sub/x.json')).toBeUndefined();
+  });
+});
+
+describe('staticWebApps', () => {
+  it("the map's Static Web Apps (their deployment tokens): web in the fixture, none in an empty map", () => {
+    expect(staticWebApps(map)).toEqual(['web']);
+    expect(staticWebApps(readMap('{}'))).toEqual([]);
   });
 });

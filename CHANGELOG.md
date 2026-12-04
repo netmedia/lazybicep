@@ -4,6 +4,18 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
+## 0.4.2 (2026-12-04; the terminal UI and VS Code do the same work)
+
+The terminal UI and the VS Code extension do the same work now.
+
+- **lazybicep `p` Prepare answers:** `-Answers` for the selected environment on the Run screen: the answers from the
+  defaults, what is still open listed; answer it in the file, then `p` again. No Azure call.
+- **lazybicep `g` Generate:** `generate.ps1` on the Run screen, after a hand edit of the map. The Home footer names
+  the action keys together (`d c s r p g a x`), so it fits in 120 columns.
+- **VS Code: Start, with the Static Web Apps' deployment tokens set again** in the environment menu
+  (`-RefreshToken`, lazybicep's `t`); a map without a Static Web App gets a message.
+- The guide: Prepare answers writes the defaults and asks nothing (it said it asks the questions).
+
 ## 0.4.1 (2026-12-04; VS Code adds LazyBicep to a project)
 
 - **VS Code: Add LazyBicep to this project.** The extension carries the kit of its version (`initintoproject.ps1`

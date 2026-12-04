@@ -61,7 +61,7 @@ check('the tree: environments with their state, resources with connections, the 
 
 check('the commands are there', async () => {
   const all = await vscode.commands.getCommands(true);
-  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit'])
+  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit', 'lazybicep.startRefreshToken'])
     assert.ok(all.includes(c), c);
 });
 
