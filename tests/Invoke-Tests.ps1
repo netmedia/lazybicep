@@ -358,6 +358,110 @@ Test-That 'two environments on one branch: -Validate exit 3, generate.ps1 warns'
     } finally { [IO.File]::WriteAllText($prodFile, $keep, $utf8) }
 }
 
+Write-Host 'Deploy groups (a workspace above the repositories)' -ForegroundColor Cyan
+# The demo as a workspace: the kit above two repositories, the APIs deployed from one, the web app from the other.
+$ws = Join-Path $work 'workspace'
+New-Item -ItemType Directory -Force -Path $ws | Out-Null
+Copy-Item -Path (Join-Path $shop 'infra') -Destination $ws -Recurse -Force
+foreach ($r in @('backend', 'clientapps')) {
+    $dir = Join-Path $ws $r
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    & git -C $dir init -q 2>$null
+    & git -C $dir remote add origin "https://github.com/contoso/shop-$r.git" 2>$null
+}
+$wsMapFile = Join-Path $ws 'infra\infra.map.json'
+$wsMap = Read-JsonFile $wsMapFile
+$wsMap | Add-Member -NotePropertyName deployGroups -NotePropertyValue @(
+    [pscustomobject][ordered]@{ key = 'backend'; name = 'Backend'; folder = 'backend'; repo = 'contoso/shop-backend'; apps = @('api', 'adminApi') },
+    [pscustomobject][ordered]@{ key = 'clientapps'; name = 'Client apps'; folder = 'clientapps'; repo = 'contoso/shop-clientapps'; apps = @('web') })
+Write-JsonFile $wsMapFile $wsMap
+$wsProd = Join-Path $ws 'infra\environments\prod.json'
+$a = Read-JsonFile $wsProd
+$a | Add-Member -NotePropertyName deployGroups -NotePropertyValue ([pscustomobject]@{ clientapps = [pscustomobject]@{ branch = 'main' } }) -Force
+Write-JsonFile $wsProd $a
+Remove-Item (Join-Path $ws '.github') -Recurse -Force -ErrorAction SilentlyContinue
+$wsGen = Invoke-Kit $ws @() -Script 'infra\generate.ps1'
+Test-That 'deploy groups: each group''s workflows in its repository, none left in the workspace' {
+    if ($wsGen.Code -ne 0) { return "exit $($wsGen.Code): $($wsGen.Out) $($wsGen.Err)" }
+    foreach ($f in @('backend\.github\workflows\api.yml', 'backend\.github\workflows\adminApi.yml', 'backend\.github\workflows\deploy-backend.yml', 'clientapps\.github\workflows\web.yml', 'clientapps\.github\workflows\deploy-clientapps.yml')) {
+        if (-not (Test-Path (Join-Path $ws $f))) { return "no $f" }
+    }
+    if (Test-Path (Join-Path $ws 'backend\.github\workflows\web.yml')) { return 'web.yml in backend' }
+    if (Test-Path (Join-Path $ws '.github\workflows')) { return 'workflows in the workspace itself' }
+    if ($wsGen.Out -notmatch 'commit the workflows in clientapps too') { return "no hint to commit there: $($wsGen.Out)" }
+}
+Test-That 'deploy groups: the routing written in (each repository''s own branches), callable, no infra/route.ps1' {
+    $web = Get-Content (Join-Path $ws 'clientapps\.github\workflows\web.yml') -Raw -Encoding UTF8
+    if ($web -match 'route\.ps1') { return 'web.yml calls infra/route.ps1' }
+    if ($web -notmatch "'main'\) environment='production'") { return 'clientapps: main does not deploy to production' }
+    if ($web -notmatch "'test'\) environment='test'") { return 'clientapps: test does not deploy to test' }
+    if ($web -notmatch '(?m)^  workflow_call:') { return 'web.yml has no workflow_call' }
+    $api = Get-Content (Join-Path $ws 'backend\.github\workflows\api.yml') -Raw -Encoding UTF8
+    if ($api -notmatch "'production'\) environment='production'") { return 'backend: production does not deploy to production' }
+    if ($api -notmatch "branches: \['production', 'test'\]") { return "backend's triggers: $([regex]::Match($api, 'branches: .*').Value)" }
+}
+Test-That 'deploy groups: deploy-<group>.yml calls each app''s workflow, the migrating app first' {
+    $keep = [IO.File]::ReadAllText($wsMapFile)
+    try {
+        $m = Read-JsonFile $wsMapFile
+        $adminApi = @($m.resources | Where-Object { $_.key -eq 'adminApi' })[0]
+        $adminApi.deploy | Add-Member -NotePropertyName migrate -NotePropertyValue ([pscustomobject]@{ project = 'src/Core'; database = 'shopDb' })
+        Write-JsonFile $wsMapFile $m
+        $r = Invoke-Kit $ws @('-Quiet') -Script 'infra\generate.ps1'
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Err)" }
+        $g = Get-Content (Join-Path $ws 'backend\.github\workflows\deploy-backend.yml') -Raw -Encoding UTF8
+        if ($g -notmatch 'uses: \./\.github/workflows/adminApi\.yml') { return 'adminApi.yml not called' }
+        if ($g -notmatch '(?s)  api:\s+name: [^\n]+\n    needs: \[adminApi\]') { return "api doesn't wait for the migrating adminApi: $g" }
+        if ($g -notmatch 'id-token: write' -or $g -notmatch 'secrets: inherit') { return 'no id-token or secrets for the called deploys' }
+    } finally {
+        [IO.File]::WriteAllText($wsMapFile, $keep, $utf8)
+        Invoke-Kit $ws @('-Quiet') -Script 'infra\generate.ps1' | Out-Null
+    }
+}
+Test-That 'deploy groups: moving an app moves its workflow; -Check; an app in two groups is refused' {
+    $keep = [IO.File]::ReadAllText($wsMapFile)
+    try {
+        $m = Read-JsonFile $wsMapFile
+        $m.deployGroups[0].apps = @('api')
+        $m.deployGroups[1].apps = @('web', 'adminApi')
+        Write-JsonFile $wsMapFile $m
+        $c = Invoke-Kit $ws @('-Check', '-Quiet') -Script 'infra\generate.ps1'
+        if ($c.Code -ne 1) { return "-Check after the move: exit $($c.Code), expected 1" }
+        Invoke-Kit $ws @('-Quiet') -Script 'infra\generate.ps1' | Out-Null
+        if (Test-Path (Join-Path $ws 'backend\.github\workflows\adminApi.yml')) { return 'adminApi.yml still in backend' }
+        if (-not (Test-Path (Join-Path $ws 'clientapps\.github\workflows\adminApi.yml'))) { return 'no adminApi.yml in clientapps' }
+        $c = Invoke-Kit $ws @('-Check', '-Quiet') -Script 'infra\generate.ps1'
+        if ($c.Code -ne 0) { return "-Check after generate: exit $($c.Code)" }
+        $m.deployGroups[0].apps = @('api', 'web')
+        Write-JsonFile $wsMapFile $m
+        $c = Invoke-Kit $ws @('-Check', '-Quiet') -Script 'infra\generate.ps1'
+        if ($c.Code -eq 0 -or ($c.Out + $c.Err) -notmatch 'web is in the deploy groups backend and clientapps') { return "an app in two groups: exit $($c.Code) $($c.Err)" }
+    } finally {
+        [IO.File]::WriteAllText($wsMapFile, $keep, $utf8)
+        Invoke-Kit $ws @('-Quiet') -Script 'infra\generate.ps1' | Out-Null
+    }
+}
+Test-That 'deploy groups: -Validate checks each folder is a checkout of its repo' {
+    $r = Invoke-Kit $ws @('-Validate', '-Environment', 'prod', '-NoBuild', '-Json')
+    if (@((Get-OutJson $r.Out).map | Where-Object { $_ -match 'deployGroups' }).Count) { return "problems: $($r.Out)" }
+    & git -C (Join-Path $ws 'clientapps') remote set-url origin https://github.com/contoso/other.git 2>$null
+    try {
+        $r = Invoke-Kit $ws @('-Validate', '-Environment', 'prod', '-NoBuild', '-Json')
+        if (-not @((Get-OutJson $r.Out).map | Where-Object { $_ -match 'deployGroups clientapps: repo contoso/shop-clientapps, but clientapps is a checkout of contoso/other' }).Count) { return "not reported: $($r.Out)" }
+    } finally { & git -C (Join-Path $ws 'clientapps') remote set-url origin https://github.com/contoso/shop-clientapps.git 2>$null }
+}
+Test-That 'initintoproject -Layout workspace: from a repository in a workspace, the kit goes into the workspace' {
+    $w = Join-Path $work 'layout'
+    foreach ($r in @('api', 'web')) { New-Item -ItemType Directory -Force -Path (Join-Path $w $r) | Out-Null; & git -C (Join-Path $w $r) init -q 2>$null }
+    $r = Invoke-Kit $w @((Join-Path $w 'api\infra'), '-Layout', 'workspace') -Script (Join-Path $repo 'initintoproject.ps1')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out)" }
+    if (-not (Test-Path (Join-Path $w 'infra\azure-setup.ps1'))) { return 'no kit in the workspace' }
+    if (Test-Path (Join-Path $w 'api\infra')) { return 'a kit in the repository too' }
+    if ($r.Out -notmatch 'layout: workspace, above the repositories api, web') { return "no layout line: $($r.Out)" }
+    $r = Invoke-Kit $w @((Join-Path $w 'web\infra')) -Script (Join-Path $repo 'initintoproject.ps1')
+    if ($r.Code -ne 0 -or -not (Test-Path (Join-Path $w 'web\infra\azure-setup.ps1'))) { return "without -Layout and no console: not into the repository (exit $($r.Code))" }
+}
+
 Write-Host 'lazybicep -Project' -ForegroundColor Cyan
 Test-That 'from another folder: the project''s own kit opens, start test offered, no Azure call' {
     $frames = Join-Path $work 'frames.txt'

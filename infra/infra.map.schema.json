@@ -197,6 +197,47 @@
       },
       "additionalProperties": true
     },
+    "deployGroups": {
+      "type": "array",
+      "description": "The apps grouped by the repository their code is deployed from (infra/LAZYBICEP.md, 'Deploy groups'): each group's workflows go to its repository, with deploy-<key>.yml for all its apps. None: one group with every app, in this repository.",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "folder",
+          "repo",
+          "apps"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9-]*$",
+            "description": "Its key: its workflow is deploy-<key>.yml, an environment's answers name its branch under deployGroups.<key>."
+          },
+          "name": {
+            "type": "string",
+            "description": "How it is shown (Backend, Client apps)."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The repository's checkout, from the project's root: '.' for the project's own repository, a folder of the workspace (shop-clientapps)."
+          },
+          "repo": {
+            "type": "string",
+            "pattern": "^[\\w.-]+/[\\w.-]+$",
+            "description": "The GitHub repository, owner/name: one group per repository."
+          },
+          "apps": {
+            "type": "array",
+            "description": "The keys of its apps (each app with a deploy is in one group).",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
     "live": {
       "type": "array",
       "description": "Live checks after a start."
@@ -554,6 +595,13 @@
             "env": {
               "type": "object",
               "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "after": {
+              "type": "array",
+              "description": "With deploy groups: the apps of its group this app deploys after in deploy-<group>.yml (the apps that migrate always go first).",
+              "items": {
                 "type": "string"
               }
             }

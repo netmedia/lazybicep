@@ -42,13 +42,48 @@ export function existingInfra(folder: string): string[] {
   return fs.readdirSync(dir).sort();
 }
 
-// initintoproject.ps1 <folder>\infra [-Update]: the target is the infra folder itself, so it asks nothing.
-export function initArgs(folder: string, update: boolean): string[] {
-  return [path.join(folder, 'infra'), ...(update ? ['-Update'] : [])];
+// The repositories of a Netmedia workspace, initintoproject's rule: workspace.json's repos (but the workspace's own
+// '.'), else the git repositories one level down. None for a repository (its submodules are no workspace).
+export function workspaceRepos(dir: string): string[] {
+  const file = path.join(dir, 'workspace.json');
+  if (fs.existsSync(file)) {
+    try {
+      const ws = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')) as { repos?: { path?: string }[] };
+      const listed = (ws.repos ?? []).map((r) => String(r?.path ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')).filter((p) => p && p !== '.');
+      if (listed.length) return listed;
+    } catch {
+      // not JSON: the folders decide
+    }
+  }
+  if (fs.existsSync(path.join(dir, '.git'))) return [];
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, '.git'))).map((e) => e.name);
+  } catch {
+    return [];
+  }
+  return names.sort();
 }
 
-export function runInit(folder: string, shell: string, kit: BundledKit, update: boolean): Promise<KitRun> {
-  return runKit(folder, shell, kit.script, initArgs(folder, update), 120_000);
+// A repository inside a workspace: the workspace's folder (a workspace.json there, or two repositories or more).
+export function workspaceAbove(folder: string): string | undefined {
+  if (!fs.existsSync(path.join(folder, '.git')) || workspaceRepos(folder).length) return undefined;
+  const parent = path.dirname(folder);
+  if (!parent || parent === folder) return undefined;
+  return fs.existsSync(path.join(parent, 'workspace.json')) || workspaceRepos(parent).length >= 2 ? parent : undefined;
+}
+
+// Where the kit goes: in the repository, or in the workspace above the solution's repositories (deploy groups).
+export type Layout = 'repo' | 'workspace';
+
+// initintoproject.ps1 <folder>\infra [-Layout ...] [-Update]: the target is the infra folder itself and the layout
+// given, so it asks nothing.
+export function initArgs(folder: string, update: boolean, layout?: Layout): string[] {
+  return [path.join(folder, 'infra'), ...(layout ? ['-Layout', layout] : []), ...(update ? ['-Update'] : [])];
+}
+
+export function runInit(folder: string, shell: string, kit: BundledKit, update: boolean, layout?: Layout): Promise<KitRun> {
+  return runKit(folder, shell, kit.script, initArgs(folder, update, layout), 120_000);
 }
 
 // After -Update: initintoproject says so when main.bicep is no longer what the map makes with the new kit.

@@ -774,6 +774,49 @@ version) upgrades every workflow on the next `.\infra\generate.ps1`: the release
 `gh api repos/<owner>/<repo>/git/ref/tags/<tag>` (an annotated tag, `"type": "tag"`, once more through
 `git/tags/<sha>`), written as `<owner>/<repo>@<sha> # <tag>`.
 
+## Deploy groups
+
+A solution split over several repositories (a backend repository: the APIs, the functions, the migrations; a
+client apps repository: the front ends) is still **one setup**: one map, one set of environments, one `main.bicep`.
+The kit and the map live in the Netmedia **workspace**, the folder above the repositories (`initintoproject
+-Layout workspace`, or its question for a repository inside a workspace), and the apps are grouped by the
+repository their code is in:
+
+```json
+"deployGroups": [
+  { "key": "backend",    "name": "Backend",     "folder": "shop-backend",    "repo": "contoso/shop-backend",    "apps": ["api", "jobs"] },
+  { "key": "clientapps", "name": "Client apps", "folder": "shop-clientapps", "repo": "contoso/shop-clientapps", "apps": ["web"] }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `key` | The group's key: its workflow is `deploy-<key>.yml`, an environment's answers name its branch under `deployGroups.<key>` |
+| `name` | How it is shown |
+| `folder` | The repository's checkout, from the project's root (`.`: the project's own repository) |
+| `repo` | The GitHub repository, owner/name; `-Validate` checks that `folder` is a checkout of it. One group per repository |
+| `apps` | The keys of its apps. Each app with a `deploy` is in one group; an app in none is in the group of the project's own repository (`.`), if there is one |
+
+What changes with groups:
+
+- **Each group's workflows go to its repository** (`<folder>/.github/workflows`), with its apps only; `generate.ps1`
+  says which repositories to commit in. An app's `source`, `paths`, `dockerfile` and `context` are relative to its
+  repository. Moving an app to another group moves its workflow at the next generate (the old one is deleted).
+- **The routing is written in:** the repositories have no `infra/`, so each workflow carries its table branch ->
+  environment instead of calling `infra/route.ps1` (the same rules: a manual run's choice first; production's branch
+  before production has answers).
+- **A group may deploy an environment from its own branch:** `"deployGroups": { "clientapps": { "branch": "main" } }`
+  in `environments/<env>.json`; without it, the environment's `branch`.
+- **`deploy-<key>.yml` deploys the whole group:** a manual run with the environment choice that calls each app's
+  workflow (they take `workflow_call`) in order: the apps that migrate a database first, then the others; an app's
+  `deploy.after` (keys of its group) adds an order. It runs inside its repository, so it needs no other token.
+- **A build** (`builds`) goes to the repository of its `group`, else to the project's own.
+
+Without `deployGroups` nothing of this applies: one repository, its workflows call `infra/route.ps1`, as before.
+Coming with the next steps: the setup's GitHub steps per group (each repository's environment, variables, and its
+own app registration with deploy rights on its own apps only), and Deploy (one app, one group or all, in order,
+from lazybicep and VS Code).
+
 ## Builds
 
 Workflows of no Azure resource (build, test, pack, publish a package) go into the map's `builds`, and

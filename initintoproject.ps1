@@ -38,6 +38,12 @@
     Created when missing. A folder not named infra (or infrastructure, iac, azure, bicep, deploy)
     asks: create <Target>\infra there (Yes), or put the kit right into <Target> (No).
 
+.PARAMETER Layout
+    Where LazyBicep goes, asked when it isn't clear: repo (in the repository, as always) or workspace (in the
+    Netmedia workspace above the solution's repositories: one setup for all of them, each repository a deploy
+    group). A folder that holds repositories (workspace.json, or git repositories one level down) is a
+    workspace; a repository inside one asks which.
+
 .PARAMETER Update
     Update the kit's files of a project that has LazyBicep.
 
@@ -50,6 +56,10 @@
 .EXAMPLE
     # A new project
     .\initintoproject.ps1 D:\Development\Netmedia\MyProject\infra
+
+.EXAMPLE
+    # A multi-repository solution: the kit in its workspace, above the repositories
+    .\initintoproject.ps1 D:\Development\Netmedia\MyWorkspace\infra -Layout workspace
 
 .EXAMPLE
     # A project's kit up to date with this repository
@@ -68,7 +78,10 @@ param(
     [switch]$Help,
 
     [switch]$Update,
-    [switch]$DryRun
+    [switch]$DryRun,
+
+    [ValidateSet('repo', 'workspace')]
+    [string]$Layout
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,7 +139,7 @@ function Show-Usage {
     $g = { param($t) Write-Host "  $t" -ForegroundColor Green }
     $y = { param($t) Write-Host "  $t" -ForegroundColor Yellow }
     & $b 'USAGE'
-    & $g '  .\initintoproject.ps1  <Target>  [-Update]  [-DryRun]'
+    & $g '  .\initintoproject.ps1  <Target>  [-Layout repo|workspace]  [-Update]  [-DryRun]'
     Write-Host ''
     & $b 'ARGUMENTS'
     & $y '  <Target>  (required)'
@@ -135,6 +148,10 @@ function Show-Usage {
     & $d '    deploy): asks whether to create <Target>\infra (Yes) or use <Target> as is (No).'
     Write-Host ''
     & $b 'OPTIONS'
+    & $y '  -Layout repo|workspace'
+    & $d '    Where LazyBicep goes when it isn''t clear: in the repository (repo), or in the'
+    & $d '    Netmedia workspace above the solution''s repositories (workspace: one setup, each'
+    & $d '    repository a deploy group). Asked for a repository inside a workspace.'
     & $y '  -Update'
     & $d '    The project has LazyBicep: replace the kit''s files (kit.json lists them), keep'
     & $d '    the project''s (infra.map.json, naming.json, environments\, README.md).'
@@ -163,6 +180,20 @@ function Show-Usage {
     Write-Host ''
 }
 
+# The repositories of a workspace: workspace.json's (each repo's path, but the workspace's own '.'), else the git
+# repositories one level down. Empty: not a workspace.
+function Get-WorkspaceRepos([string]$Dir) {
+    $file = Join-Path $Dir 'workspace.json'
+    if (Test-Path $file -PathType Leaf) {
+        $ws = $null
+        try { $ws = Get-Content $file -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Write-Warn "$file`: $($_.Exception.Message)" }
+        $listed = @($ws.repos | Where-Object { $_ -and @('', '.') -notcontains ([string]$_.path).Replace('\', '/').Trim('/') })
+        if ($listed.Count) { return @($listed | ForEach-Object { ([string]$_.path).Replace('\', '/').Trim('/') }) }
+    }
+    if (Test-Path (Join-Path $Dir '.git')) { return @() } # a repository (its submodules are no workspace)
+    return @(Get-ChildItem $Dir -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName '.git') } | ForEach-Object { $_.Name })
+}
+
 # ==========================================================================================================
 # MAIN EXECUTION
 # ==========================================================================================================
@@ -187,6 +218,41 @@ if (-not (Test-Path (Join-Path $Target 'azure-setup.ps1')) -and $infraNames -not
     if ($null -eq $answer) { $answer = '' }
     if ($answer.Trim() -notmatch '^(n|no)$') { $Target = $sub }
 }
+# The layout: a single repository, or the workspace above the solution's repositories (Netmedia workspaces).
+$workspaceRepos = @()
+if (-not $Update) {
+    $projectRoot = Split-Path $Target -Parent
+    $workspaceRepos = @(Get-WorkspaceRepos $projectRoot)
+    $parent = Split-Path $projectRoot -Parent
+    $inWorkspace = $false
+    if (-not $workspaceRepos.Count -and $parent -and (Test-Path (Join-Path $projectRoot '.git'))) {
+        $inWorkspace = (Test-Path (Join-Path $parent 'workspace.json') -PathType Leaf) -or @(Get-WorkspaceRepos $parent).Count -ge 2
+    }
+    if ($Layout -eq 'workspace' -and -not $workspaceRepos.Count -and -not $inWorkspace) {
+        Write-Err "$projectRoot is no workspace and isn't in one (a workspace.json, or git repositories one level down): -Layout repo, or the workspace's folder."
+        exit 1
+    }
+    if ($inWorkspace) {
+        $choice = $Layout
+        if (-not $choice -and [Console]::IsInputRedirected) {
+            $choice = 'repo'
+            Write-Info "$projectRoot is a repository in the workspace $parent`: LazyBicep goes into the repository (-Layout workspace puts it into the workspace)."
+        } elseif (-not $choice) {
+            Write-Warn "$projectRoot is a repository in the workspace $parent."
+            Write-Host '    R: in this repository: its apps only (a single-repository project)' -ForegroundColor DarkGray
+            Write-Host '    W: in the workspace, above the repositories: one setup for the whole solution, each repository' -ForegroundColor DarkGray
+            Write-Host '       a deploy group that deploys its own apps' -ForegroundColor DarkGray
+            $answer = Read-Host '  Where? [R/w]'
+            if ($null -eq $answer) { $answer = '' }
+            $choice = 'repo'
+            if ($answer.Trim() -match '^(w|workspace)$') { $choice = 'workspace' }
+        }
+        if ($choice -eq 'workspace') {
+            $Target = Join-Path $parent (Split-Path $Target -Leaf)
+            $workspaceRepos = @(Get-WorkspaceRepos $parent)
+        }
+    }
+}
 $has =Test-Path (Join-Path $Target 'azure-setup.ps1')
 if ($has -and -not $Update) { Write-Err "$Target has LazyBicep already: -Update replaces the kit's files there."; exit 1 }
 if (-not $has -and $Update) { Write-Err "$Target has no LazyBicep to update: leave -Update out to put it there."; exit 1 }
@@ -197,6 +263,10 @@ if ($Update) { $mode = 'update' }
 Write-Banner "[1/2] LazyBicep $($manifest.version) -> $mode"
 Write-Info "kit:    $kit"
 Write-Info "target: $Target"
+if ($workspaceRepos.Count) {
+    Write-Info "layout: workspace, above the repositories $($workspaceRepos -join ', ')"
+    if (-not (Test-Path (Join-Path (Split-Path $Target -Parent) '.git'))) { Write-Warn "the workspace isn't a git repository: nothing keeps the history of the map and the answers (git init it; the code repositories stay ignored)" }
+}
 $before = $null
 if ($Update -and (Test-Path (Join-Path $Target 'kit.json'))) { $before = (Get-Content (Join-Path $Target 'kit.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version }
 if ($before) { Write-Info "the project has LazyBicep $before" }
@@ -249,6 +319,12 @@ if (-not $Update) {
     Write-Host '    .\lazybicep.exe                                 n: a new project (also .\infra\lazybicep.exe)' -ForegroundColor Green
     Write-Host '    .\infra\azure-setup.ps1 -Init [-SpecFile spec.json]' -ForegroundColor Green
     Write-Host '    .\infra\azure-setup.ps1 -Help                   every mode and option' -ForegroundColor Green
+    if ($workspaceRepos.Count) {
+        Write-Host ''
+        Write-Host '  A workspace: group the apps by the repository their code is in (deployGroups in infra\infra.map.json,' -ForegroundColor White
+        Write-Host '  infra\LAZYBICEP.md "Deploy groups"); each group''s workflows go to its repository:' -ForegroundColor White
+        foreach ($r in $workspaceRepos) { Write-Host "    $r" -ForegroundColor Green }
+    }
     Write-Host ''
     exit 0
 }

@@ -30,6 +30,14 @@ on:
         type: string
         required: false
         default: ''
+//#if called
+  # Called by its deploy group's workflow ({{groupWorkflow}}), which deploys the group's apps in order.
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+//#end
 
 permissions:
   contents: read
@@ -46,23 +54,14 @@ jobs:
 
 //#end
   # The environment this run deploys to: a manual run's choice, else the one whose
-  # infra/environments/<env>.json names the pushed branch (infra/route.ps1).
+  # infra/environments/<env>.json names the pushed branch ({{routeBy}}).
   route:
     name: Environment
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.pick.outputs.environment }}
     steps:
-      - uses: {{action:checkout}}
-        with:
-          sparse-checkout: infra
-      - id: pick
-        shell: pwsh
-        # Through env, never pasted into the script: a branch name may hold quotes and semicolons.
-        env:
-          BRANCH: ${{ github.ref_name }}
-          CHOSEN: ${{ inputs.environment }}
-        run: ./infra/route.ps1 -Branch $env:BRANCH -Chosen $env:CHOSEN | Tee-Object -FilePath $env:GITHUB_OUTPUT -Append
+{{routeSteps}}
 
   # The image is built on the runner, pushed to the registry tagged with the commit (AcrPush) and only the app's
   # image is changed (Container Apps Contributor): its settings, secrets, probes and sign-in come from main.bicep.
