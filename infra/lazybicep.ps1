@@ -793,7 +793,15 @@ function Get-EnvDetails($Env, [int]$Width) {
         $branch = [string]$s.branch
         if ($branch -eq '-') { $branch = 'manual runs only' }
         [void]$lines.Add(@((S ' subscription  ' $st.muted), (S $s.subscriptionId), (S '   region ' $st.muted), (S $s.location), (S ' / static ' $st.muted), (S $s.staticLocation)))
-        [void]$lines.Add(@((S ' repository    ' $st.muted), (S $s.repo), (S "  $($g.arrow) deployed from " $st.muted), (S $branch $st.accent)))
+        $dgs = @($map.deployGroups | Where-Object { $_ })
+        if (-not $dgs.Count) { [void]$lines.Add(@((S ' repository    ' $st.muted), (S $s.repo), (S "  $($g.arrow) deployed from " $st.muted), (S $branch $st.accent))) }
+        # Deploy groups: each from its own repository, on its branch (the environment's unless the answers say).
+        foreach ($dgr in $dgs) {
+            $gb = $branch
+            if ($s.deployGroups -and $s.deployGroups.($dgr.key) -and $s.deployGroups.($dgr.key).branch) { $gb = [string]$s.deployGroups.($dgr.key).branch }
+            if ($gb -eq '-') { $gb = 'manual runs only' }
+            [void]$lines.Add(@((S (' {0,-14}' -f [string]$dgr.key) $st.muted), (S ([string]$dgr.repo)), (S "  $($g.arrow) deployed from " $st.muted), (S $gb $st.accent)))
+        }
         $doms = @($map.domains | ForEach-Object { $v = [string]$s.($_.answer); if ($v -and $v -ne '-') { "$v" } })
         if ($doms.Count) { [void]$lines.Add(@((S ' domains       ' $st.muted), (S ($doms -join "  $($g.mid)  ") $st.accent))) }
         $sizes = @()

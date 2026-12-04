@@ -450,6 +450,35 @@ Test-That 'deploy groups: -Validate checks each folder is a checkout of its repo
         if (-not @((Get-OutJson $r.Out).map | Where-Object { $_ -match 'deployGroups clientapps: repo contoso/shop-clientapps, but clientapps is a checkout of contoso/other' }).Count) { return "not reported: $($r.Out)" }
     } finally { & git -C (Join-Path $ws 'clientapps') remote set-url origin https://github.com/contoso/shop-clientapps.git 2>$null }
 }
+$wsTest = Join-Path $ws 'infra\environments\test.json'
+$wsTestKeep = [IO.File]::ReadAllText($wsTest)
+Test-That 'deploy groups: the answers need no repo (each group''s is in the map); a group''s answers are checked' {
+    try {
+        $a = Read-JsonFile $wsTest
+        $a.PSObject.Properties.Remove('repo')
+        Write-JsonFile $wsTest $a
+        $r = Invoke-Kit $ws @('-Validate', '-Environment', 'test', '-NoBuild', '-Json')
+        if ($r.Code -ne 0) { return "without repo: exit $($r.Code): $($r.Out)" }
+        $a | Add-Member -NotePropertyName deployGroups -NotePropertyValue ([pscustomobject]@{ web = [pscustomobject]@{ branch = 'main' }; backend = [pscustomobject]@{ clientId = 'not-a-guid' } })
+        Write-JsonFile $wsTest $a
+        $r = Invoke-Kit $ws @('-Validate', '-Environment', 'test', '-NoBuild', '-Json')
+        $missing = @((Get-OutJson $r.Out).environments.test.missing) -join "`n"
+        if ($r.Code -ne 3 -or $missing -notmatch '(?m)^deployGroups\.web: web is no deploy group' -or $missing -notmatch '(?m)^deployGroups\.backend\.clientId') { return "exit $($r.Code): $missing" }
+    } finally { [IO.File]::WriteAllText($wsTest, $wsTestKeep, $utf8) }
+}
+Test-That 'deploy groups: a dry run plans an app registration per group that signs in to Azure, GitHub per repository' {
+    $r = Invoke-Kit $ws @('-SummaryOnly', '-Environment', 'test', '-Json')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    $text = @((Get-OutJson $r.Out).lines | ForEach-Object { $_.text }) -join "`n"
+    $deployName = [string](Read-JsonFile $wsTest).names.deployApp
+    $backendName = $deployName -replace '-deploy-', '-backend-deploy-'
+    if ($text -notmatch [regex]::Escape("Create the app registration $backendName (GitHub Actions of contoso/shop-backend")) { return "no registration of backend ($backendName): $text" }
+    if ($text -match 'clientapps-deploy') { return "a registration for the client apps (Static Web Apps only): $text" }
+    if ($text -match [regex]::Escape("Create the app registration $deployName ")) { return "the registration without a group: $text" }
+    if ($text -notmatch 'repo:contoso/shop-backend:environment:test') { return "backend's trust: $text" }
+    if ($text -match 'repo:contoso/shop:') { return "trust for the answers' repo: $text" }
+    if ((Read-JsonFile $wsTest).PSObject.Properties['deployGroups']) { return 'answers written by a dry run' }
+}
 Test-That 'initintoproject -Layout workspace: from a repository in a workspace, the kit goes into the workspace' {
     $w = Join-Path $work 'layout'
     foreach ($r in @('api', 'web')) { New-Item -ItemType Directory -Force -Path (Join-Path $w $r) | Out-Null; & git -C (Join-Path $w $r) init -q 2>$null }
