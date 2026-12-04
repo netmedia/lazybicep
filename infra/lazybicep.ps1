@@ -411,6 +411,8 @@ $actions = @(
     [pscustomobject]@{ Key = 'c'; Mode = 'Check'; Label = 'Check'; About = 'the saved answers, no questions; changes nothing'; Saved = $true; Danger = $false },
     [pscustomobject]@{ Key = 's'; Mode = 'Start'; Label = 'Start'; About = 'creates and updates what is missing, each change asked first'; Saved = $false; Danger = $false },
     [pscustomobject]@{ Key = 'r'; Mode = 'Remove'; Label = 'Remove all'; About = 'deletes everything the setup created for the environment (shown first, confirmed by typing the resource group''s name)'; Saved = $true; Danger = $true },
+    [pscustomobject]@{ Key = 'p'; Mode = 'Answers'; Label = 'Prepare answers'; About = 'writes the environment''s answers (infra/environments/<env>.json) from the map''s defaults, without a run, and lists what is still open; answer those in the file, then check or start. No Azure call'; Saved = $false; Danger = $false },
+    [pscustomobject]@{ Key = 'g'; Mode = 'Generate'; Label = 'Generate'; About = 'makes main.bicep and the deploy workflows from the map again (after a change to infra/infra.map.json by hand); commit them. No Azure call'; Saved = $false; Danger = $false },
     [pscustomobject]@{ Key = 'a'; Mode = 'AddResource'; Label = 'Add resource'; About = 'adds a resource from the catalog (SQL, Service Bus, a queue, a function app, another API...) to the map with its connections, and generates main.bicep'; Saved = $false; Danger = $false },
     [pscustomobject]@{ Key = 'x'; Mode = 'RemoveResource'; Label = 'Remove resource'; About = 'takes a resource out of the map with everything that refers to it (connections, settings, roles), and generates main.bicep; Azure keeps it until you delete it'; Saved = $false; Danger = $true },
     [pscustomobject]@{ Key = 'm'; Mode = 'Map'; Label = 'Map'; About = 'every resource, how it is asked, deployed, connected and checked'; Saved = $false; Danger = $false }
@@ -452,7 +454,7 @@ function Reload-Map {
 }
 
 # Adding or removing a resource changes the map, not an environment.
-$mapModes = @('AddResource', 'RemoveResource', 'Init')
+$mapModes = @('AddResource', 'RemoveResource', 'Init', 'Generate')
 function Start-Run([string]$Mode, [string]$Extra) {
     $env = $script:envs[$script:envIndex]
     $action = $actions | Where-Object { $_.Mode -eq $Mode }
@@ -465,6 +467,8 @@ function Start-Run([string]$Mode, [string]$Extra) {
     if ($mapModes -contains $Mode) { $steps = @('Resource', 'Changes', 'Generate', 'Next steps') }
     if ($Mode -eq 'RemoveResource') { $steps = @('Resource', 'Changes', 'Generate', 'Azure', 'Next steps') }
     if ($Mode -eq 'Init') { $steps = @('Analysis', 'Project', 'Resources', 'Changes', 'Generate', 'Next steps') }
+    if ($Mode -eq 'Answers') { $steps = @('Answers') }
+    if ($Mode -eq 'Generate') { $steps = @('Generate') }
     $run = [pscustomobject]@{
         Mode = $Mode; Label = $label; Env = $env.Abbr; Full = $env.Full; Proc = $null; Out = $null; Err = $null; OutDone = $false; ErrDone = $false
         Log = (New-Object Collections.ArrayList); Version = 0; Lines = $null; LinesKey = ''; Scroll = 0; Marks = (New-Object Collections.ArrayList)
@@ -480,6 +484,8 @@ function Start-Run([string]$Mode, [string]$Extra) {
 
     $exe = (Get-Process -Id $PID).Path
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$Engine`" -Ui -$Mode -Environment $($env.Abbr)"
+    # Generate is the kit's generate.ps1 itself (plain lines, no -Ui events).
+    if ($Mode -eq 'Generate') { $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path (Split-Path $Engine -Parent) 'generate.ps1')`"" }
     if ($script:refreshToken -and $Mode -eq 'Start') { $arguments += ' -RefreshToken' }
     if ($Mode -eq 'RemoveResource' -and $Extra) { $arguments += " -Key $Extra" }
     $psi = New-Object Diagnostics.ProcessStartInfo
@@ -493,7 +499,8 @@ function Start-Run([string]$Mode, [string]$Extra) {
     $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
     $psi.CreateNoWindow = $true
     $psi.WorkingDirectory = (Split-Path $infra -Parent)
-    if ($mapModes -contains $Mode) { Add-Log 'line' '' '' "$($run.Label) (the map; no environment): $(Split-Path $Engine -Leaf) -$Mode" $st.muted }
+    if ($Mode -eq 'Generate') { Add-Log 'line' '' '' 'Generate (the map; no environment): generate.ps1' $st.muted; Add-Log 'blank' '' '' '' ''; Add-Log 'head' "$($g.bar) " $st.accent 'Generate main.bicep and the deploy workflows' $st.head }
+    elseif ($mapModes -contains $Mode) { Add-Log 'line' '' '' "$($run.Label) (the map; no environment): $(Split-Path $Engine -Leaf) -$Mode" $st.muted }
     else { Add-Log 'line' '' '' "$($run.Label) of $($env.Abbr) ($($env.Full)): $(Split-Path $Engine -Leaf) -$Mode" $st.muted }
     try {
         $run.Proc = [Diagnostics.Process]::Start($psi)
@@ -537,7 +544,13 @@ function Send-Answer([string]$Value, [string]$Shown) {
 # One event of the setup (azure-setup.ps1 -Ui) into the log, the steps, the resources, the question.
 function Read-Event([string]$Line) {
     $run = $script:run
-    if (-not $Line.StartsWith('@@ui ')) { if ($Line.Trim()) { Add-Log 'line' '    ' '' $Line $st.muted }; return }
+    if (-not $Line.StartsWith('@@ui ')) {
+        # A plain line (generate.ps1): without its terminal codes; its banner box isn't shown.
+        $Line = $Line -replace "$([char]27)\[[0-9;]*m", ''
+        if ($run.Mode -eq 'Generate' -and $Line.Trim() -match "^[$([char]0x256D)$([char]0x2502)$([char]0x2570)]") { return }
+        if ($Line.Trim()) { Add-Log 'line' '    ' '' $Line $st.muted }
+        return
+    }
     try { $e = $Line.Substring(5) | ConvertFrom-Json } catch { Add-Log 'line' '    ' '' $Line $st.muted; return }
     switch ([string]$e.t) {
         'line' {
@@ -610,6 +623,8 @@ function Read-Event([string]$Line) {
         }
         'summary' {
             $run.Summary = $e
+            # Prepare answers' report listed them already; its end comes with the exit code (Update-Run).
+            if ($run.Mode -eq 'Answers') { return }
             $open = @($e.open | Where-Object { $_ })
             Add-Log 'blank' '' '' '' ''
             if ($e.cancelled) { Add-Log 'end' "  $($g.ring) " $st.muted 'Cancelled, nothing was changed.' $st.bold }
@@ -660,7 +675,12 @@ function Update-Run {
         $run.Watch.Stop()
         $run.Code = $run.Proc.ExitCode
         $run.Ask = $null
-        if (-not $run.Summary) { Add-Log 'end' '  ! ' $st.warn "The setup ended (exit code $($run.Code))." $st.warn }
+        # Prepare answers and Generate end with their exit code (no summary event).
+        if ($run.Stopped) { }
+        elseif ($run.Mode -eq 'Answers' -and $run.Code -eq 0) { Add-Log 'blank' '' '' '' ''; Add-Log 'end' "  $($g.check) " $st.ok "The answers of $($run.Env) are complete: a start asks nothing (c check, s start $($run.Env))." "1;$($st.ok)" }
+        elseif ($run.Mode -eq 'Answers' -and $run.Code -eq 3) { Add-Log 'blank' '' '' '' ''; Add-Log 'end' '  ! ' $st.warn "The answers of $($run.Env) are in infra/environments/$($run.Env).json, some still open (above): answer them there, then p again or c check." $st.warn }
+        elseif ($run.Mode -eq 'Generate' -and $run.Code -eq 0) { Add-Log 'blank' '' '' '' ''; Add-Log 'end' "  $($g.check) " $st.ok 'main.bicep and the deploy workflows are generated (commit what changed).' "1;$($st.ok)" }
+        elseif (-not $run.Summary) { Add-Log 'end' '  ! ' $st.warn "The setup ended (exit code $($run.Code))." $st.warn }
         $script:envs = @(Load-Environments)
         Start-Readiness
         $changed = $true
@@ -891,7 +911,7 @@ function Draw-Home([int]$W, [int]$H) {
     foreach ($r in (Columns $bodyRows $W $Lw $left $right $bg)) { [void]$rows.Add($r) }
     if ($script:message) { [void]$rows.Add((@(S $g.v $st.border) + (Fit @((S ' ! ' $st.warn), (S $script:message $st.warn)) ($W - 2)) + @(S $g.v $st.border))) }
     [void]$rows.Add((Border-Line $W $g.lt $g.h $g.rt ($Lw + 1) $g.bt))
-    [void]$rows.Add((Border-Bottom $W @(@("$($g.up)$($g.down)", 'select'), @('Tab', 'list'), @('Enter', 'run'), @('d c s r', 'dry run, check, start, remove all'), @('a x', 'add, remove resource'), @('m', 'map'), @('t', 'token'), @('?', 'help'), @('q', 'quit')) 0))
+    [void]$rows.Add((Border-Bottom $W @(@("$($g.up)$($g.down)", 'select'), @('Tab', 'list'), @('Enter', 'run'), @('d c s r p g a x', 'the actions'), @('m', 'map'), @('t', 'token'), @('?', 'help'), @('q', 'quit')) 0))
     return , $rows
 }
 
@@ -1192,7 +1212,12 @@ function Draw-Run([int]$W, [int]$H) {
         $hints += , @('PgUp PgDn', 'scroll')
     } elseif ($run.Done) {
         $s = $run.Summary
-        if ($s -and $s.added -and -not @($s.open | Where-Object { $_ }).Count) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S "$($s.added) is in the map, main.bicep generated. A dry run asks its names and shows what it creates." $st.ok))) }
+        if ($run.Mode -eq 'Answers' -and @(0, 3) -contains $run.Code) {
+            if ($run.Code -eq 0) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S "The answers of $($run.Env) are complete: a start asks nothing." "1;$($st.ok)"))) }
+            else { [void]$prompt.Add(@((S ' ! ' $st.warn), (S "$(@($s.open | Where-Object { $_ }).Count) open in infra/environments/$($run.Env).json $($g.mid) answer them there, then p again" $st.warn))) }
+        }
+        elseif ($run.Mode -eq 'Generate' -and $run.Code -eq 0) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S 'main.bicep and the deploy workflows are generated (commit what changed).' "1;$($st.ok)"))) }
+        elseif ($s -and $s.added -and -not @($s.open | Where-Object { $_ }).Count) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S "$($s.added) is in the map, main.bicep generated. A dry run asks its names and shows what it creates." $st.ok))) }
         elseif ($s -and $s.removed -and $s.key -and $s.deleted) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S "$($s.key) is out of the map and deleted from Azure in $($s.deleted) environment(s)." $st.ok))) }
         elseif ($s -and $s.removed -and $s.key) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S "$($s.key) is out of the map, main.bicep generated; Azure kept it." $st.ok))) }
         elseif ($s -and $s.removed) { [void]$prompt.Add(@((S " $($g.check) " $st.ok), (S "$($s.env) removed." $st.ok))) }
@@ -1273,6 +1298,8 @@ function Draw-Help([int]$W, [int]$H) {
         @('c', 'check: the saved answers, no questions; nothing changes'),
         @('s', 'start: creates and updates what is missing, each change asked first'),
         @('r', 'remove all: deletes everything the setup created for the environment (confirmed by name)'),
+        @('p', 'prepare answers: writes the environment''s answers from the defaults, lists what is open; no Azure call'),
+        @('g', 'generate: main.bicep and the deploy workflows from the map again (after a hand edit)'),
         @('a', 'add a resource to the map: from the catalog, or imported from Azure (asked first)'), @('x', 'remove a resource from the map; deleting it from Azure is asked (typed name)'), @('m', 'the map'),
         @('t', 'refresh token: puts a Static Web App''s token into GitHub again on start'),
         @('?', 'this help'), @('q', 'quit'))
@@ -1286,6 +1313,8 @@ function Draw-Help([int]$W, [int]$H) {
         @('PgUp PgDn', 'scroll the log (Home, End: top, bottom)'), @('Esc', 'stop (asked first); when done: back'))
     & $section 'THE SAME WITHOUT THE UI' @(
         @('d c s r', '.\infra\azure-setup.ps1 -DryRun | -Check | -Start | -Remove -Environment <env>'),
+        @('p', '.\infra\azure-setup.ps1 -Answers -Environment <env>'),
+        @('g', '.\infra\generate.ps1'),
         @('a', '.\infra\azure-setup.ps1 -AddResource [-Kind sqlDatabase]'),
         @('x', '.\infra\azure-setup.ps1 -RemoveResource -Key <key>'),
         @('new project', '.\infra\azure-setup.ps1 -Init [-Analyze] [-SpecFile spec.json]'),

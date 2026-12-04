@@ -369,6 +369,31 @@ Test-That 'from another folder: the project''s own kit opens, start test offered
     if ($screen -notmatch 'answers complete') { return "the answers' state isn't shown: $screen" }
     if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
 }
+Test-That 'lazybicep p: the answers of an environment without them prepared on the Run screen, no Azure call' {
+    $frames = Join-Path $work 'frames-answers.txt'
+    $devFile = Join-Path $shop 'infra\environments\dev.json'
+    if (Test-Path $devFile) { return 'dev has answers already' }
+    try {
+        $r = Invoke-Kit $work @('-Project', $shop, '-Environment', 'dev', '-Keys', 'p,wait:done,snap', '-Frames', $frames) -Script (Join-Path $repo 'infra\lazybicep.ps1')
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        if (-not (Test-Path $devFile)) { return 'no infra/environments/dev.json' }
+        $screen = [IO.File]::ReadAllText($frames)
+        if ($screen -notmatch 'answers of dev are') { return "no end message: $screen" }
+        if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
+    } finally { Remove-Item $devFile -ErrorAction SilentlyContinue }
+}
+Test-That 'lazybicep g: main.bicep and the workflows generated on the Run screen, no Azure call' {
+    $frames = Join-Path $work 'frames-generate.txt'
+    $bicep = Join-Path $shop 'infra\main.bicep'
+    $before = (Get-FileHash $bicep).Hash
+    Remove-Item $bicep
+    $r = Invoke-Kit $work @('-Project', $shop, '-Keys', 'g,wait:done,snap', '-Frames', $frames) -Script (Join-Path $repo 'infra\lazybicep.ps1')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    if (-not (Test-Path $bicep)) { return 'no main.bicep' }
+    if ((Get-FileHash $bicep).Hash -ne $before) { return 'main.bicep differs from the one generated before' }
+    if ([IO.File]::ReadAllText($frames) -notmatch 'are generated') { return "no end message: $([IO.File]::ReadAllText($frames))" }
+    if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
+}
 Test-That 'a folder without LazyBicep: exit 2 with how to add it' {
     $empty = Join-Path $work 'no-kit'
     New-Item -ItemType Directory -Force -Path $empty | Out-Null

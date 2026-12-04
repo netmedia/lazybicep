@@ -4,7 +4,7 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.4.1) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.4.2) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
@@ -119,11 +119,14 @@ On Home, each environment with saved answers shows **✓** when they are complet
 | Screen | What you see | Keys |
 | --- | --- | --- |
 | **New** (no map yet) | Prompt to start a project | `n` new project, `?` help, `q` quit |
-| **Home** | Environments, actions, the selected environment's resources and what each connects to | ↑↓ environment, `Tab` environments ↔ actions, `Enter` run action, `d` dry run, `c` check, `s` start, `r` remove all, `a` add resource, `x` remove resource, `m` map, `t` refresh token on/off, `?` help, `q` quit |
+| **Home** | Environments, actions, the selected environment's resources and what each connects to | ↑↓ environment, `Tab` environments ↔ actions, `Enter` run action, `d` dry run, `c` check, `s` start, `r` remove all, `p` prepare answers, `g` generate, `a` add resource, `x` remove resource, `m` map, `t` refresh token on/off, `?` help, `q` quit |
 | **Map** | Every resource in detail: naming, kind, Azure type, Bicep params, cost, app settings, secrets, connections; then domains, GitHub, live checks, steps | ↑↓ resource, `PgUp`/`PgDn` scroll, `a` add, `x` remove selected, `Esc` back |
 | **Run** | Step progress, resource states, log, and the current question at the bottom | `Enter` answer (empty = default shown), ←→ choose, `Space` toggle (multi-select), `y`/`n`, `<` previous question, `PgUp`/`PgDn`/`Home`/`End` scroll log, `Esc` stop (asked first); when done `Enter`/`Esc` back |
 
 The `t` toggle is the same as `-RefreshToken`: it re-sets the Static Web App deployment token in GitHub, e.g. after you reset it in the portal.
+
+- **`p` Prepare answers** writes the selected environment's answers (`infra\environments\<env>.json`) from the defaults, without a run. Names follow the naming rules; sizes and choices come from the map. The Run screen then lists what only you know, such as the subscription, the SQL admin and the budget. Answer those in the file, then press `p` again: when nothing is open, the environment shows ✓ and its Start needs only the typed `start <env>`. No Azure call.
+- **`g` Generate** makes `main.bicep` and the deploy workflows from the map again, after you changed `infra\infra.map.json` by hand. Commit what changed. No Azure call.
 
 ### Screens
 
@@ -185,7 +188,7 @@ git pull
 Then reload the editor's window (**Developer: Reload Window**). To update, run `git pull` and `.\install-vscode.exe` again. On macOS and Linux, use `./install-vscode.sh`.
 
 Without a clone:
-- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.4.1 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.4.1.vsix`.
+- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.4.2 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.4.2.vsix`.
 - In VS Code itself: Extensions → `...` → **Install from VSIX...**.
 
 Then open the project's folder, the one with `infra\`, and trust it when VS Code asks. The extension doesn't run in an untrusted workspace, because it runs the project's scripts.
@@ -268,11 +271,12 @@ Every command is in the Command Palette (`Ctrl+Shift+P`, type `LazyBicep`). The 
 | --- | --- | --- | --- |
 | Validate | title ✓✓, status bar | `-Validate -All -Json` (full check, with Bicep build) | nothing |
 | Generate main.bicep and the workflows | title ⚙ | `generate.ps1` | `main.bicep`, `.github\workflows` |
-| Prepare answers of an environment | environment: ✎, menu | `-Answers -Environment <env>`: asks the environment's questions and saves the answers | `infra\environments\<env>.json` |
+| Prepare answers of an environment | environment: ✎, menu | `-Answers -Environment <env>`: writes the answers from the defaults and lists what is still open (no questions, no Azure call) | `infra\environments\<env>.json` |
 | Show the plan of an environment | environment: ▤, menu | `-SummaryOnly -Environment <env> -Json` | nothing (reads Azure and GitHub) |
 | Dry run | environment menu | `-Ui -DryRun -Environment <env>` | nothing (asks, shows, saves nothing) |
 | Check (saved answers, no questions) | environment menu | `-Ui -Check -Environment <env>` | nothing |
 | Start (each change asked) | environment menu | `-Ui -Start -Interactive -Environment <env>` | Azure and GitHub, each change confirmed |
+| Start, with the Static Web Apps' deployment tokens set again | environment menu | the same Start with `-RefreshToken` (lazybicep's `t`) | as Start, and the tokens in GitHub set again |
 | Remove all of an environment | environment menu | `-Ui -Remove -Environment <env>` | deletes the environment, after typed confirmations |
 | Add resource | title `...`, catalog kind **+** | `-Ui -AddResource [-Kind <kind>]` | the map, then generates |
 | Remove resource from the map | resource menu | `-Ui -RemoveResource -Key <key>` | the map, then generates |
@@ -314,7 +318,9 @@ The extension then runs `-Start -Environment <env> -Confirm <typed> -PlanHash <h
 
 Right-click an environment for its runs. They are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`), so both behave the same.
 
-![The right-click menu of an environment: Dry run, Check, Start, Show plan, Prepare answers, Remove all](images/vscode-environment-menu.png)
+![The right-click menu of an environment: Dry run, Check, Start, Start with the deployment tokens set again, Show plan, Prepare answers, Remove all](images/vscode-environment-menu.png)
+
+**Start, with the Static Web Apps' deployment tokens set again** is the same Start with `-RefreshToken`, lazybicep's `t`. Use it after you reset a Static Web App's deployment token in the portal, when its deploy workflow fails with a token error. A map without a Static Web App gets a message instead.
 
 **The questions** come as VS Code inputs at the top of the window:
 - a choice is a pick, with the default chosen;
@@ -671,7 +677,7 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 ### 15. Other options
 
 - `-Currency USD` (or GBP…) — cost estimate currency; EUR by default.
-- `-RefreshToken` (UI: `t`) — re-set the Static Web App deployment token in GitHub.
+- `-RefreshToken` (UI: `t`; VS Code: the environment menu's **Start, with the Static Web Apps' deployment tokens set again**) — re-set the Static Web App deployment token in GitHub.
 - Automation/tests of the UI: `lazybicep.ps1 -Keys "d,wait:ask,Enter,snap" -Frames out.txt`.
 
 ## Troubleshooting and FAQ
@@ -683,7 +689,7 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | UI shows garbled boxes/colours | Use Windows Terminal |
 | Wrong subscription or tenant | `az login --tenant <tenant>`, then `az account set --subscription <id>` |
 | GitHub step fails (environment, variables, secrets) | `gh auth login` with an account that is admin of the repo |
-| Static Web App deploy fails with a token error | Run Start with `-RefreshToken` (UI: `t`), e.g. after resetting the token in the portal |
+| Static Web App deploy fails with a token error | Run Start with `-RefreshToken` (UI: `t`; VS Code: the environment menu), e.g. after resetting the token in the portal |
 | SQL "Database access" step can't connect | Allow it to add your IP to the firewall when asked; your account must be the SQL Entra admin you chose |
 | Runtime warning about end of support | Pick a newer runtime when asked; old ones Azure no longer offers (e.g. net8.0) are replaced by the closest newer one |
 | A container app still shows the placeholder page | It has no image of its own yet: commit and push its workflow, then run a Start (step First image), or run the workflow with `push-only` and Start again |
@@ -716,7 +722,7 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Preview import | `.\infra\import.ps1 -ResourceGroup <rg> -List` | — |
 | Dry run | `.\infra\azure-setup.ps1 -DryRun -Environment <env>` | `d` |
 | Create / update env | `.\infra\azure-setup.ps1 -Start -Environment <env>` | `s` |
-| Prepare answers (no run) | `.\infra\azure-setup.ps1 -Answers -Environment <env> [-From <file>]` | — |
+| Prepare answers (no run) | `.\infra\azure-setup.ps1 -Answers -Environment <env> [-From <file>]` | `p` |
 | Check answers offline | `.\infra\azure-setup.ps1 -Validate [-Environment <env> \| -All] [-NoBuild]` | Home: ✓ / N open |
 | Only the summary | `.\infra\azure-setup.ps1 -SummaryOnly -Environment <env> [-Json]` | — |
 | Start a read plan | `.\infra\azure-setup.ps1 -Start -Environment <env> -Confirm "start <env>" -PlanHash <hash>` | — |
@@ -727,7 +733,7 @@ An import writes a ready-made prompt for each unsupported type (classic CDN, Red
 | Remove resource | `.\infra\azure-setup.ps1 -RemoveResource -Key <key>` | Map → `x` |
 | Add a container app | `.\infra\azure-setup.ps1 -AddResource -Kind containerApp`, then push its workflow and Start | `a` |
 | Take a container app offline | `az containerapp ingress disable -g <rg> -n <app>` (never turn its sign-in off) | — |
-| Regenerate bicep + workflows | `.\infra\generate.ps1` | automatic |
+| Regenerate bicep + workflows | `.\infra\generate.ps1` | automatic after `a` / `x`; `g` after a hand edit |
 | Help | `<script> -Help` | `?` |
 | VS Code extension | `<LazyBicep>\install-vscode.exe` (after `git pull`), or the release's `lazybicep-<version>.vsix` | — |
 

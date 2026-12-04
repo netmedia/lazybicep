@@ -37,6 +37,11 @@ export function readMap(text: string): MapModel {
   return { name: isRecord(m.project) ? str(m.project.name) : '', resources, connections };
 }
 
+// The map's Static Web Apps: their deployment tokens are what Start with -RefreshToken sets in GitHub again.
+export function staticWebApps(map: MapModel): string[] {
+  return map.resources.filter((r) => r.kind === 'staticWebApp').map((r) => r.key);
+}
+
 // A resource's connections, each as seen from it: out (it uses another) or in (another uses it).
 export interface Link {
   direction: 'out' | 'in';

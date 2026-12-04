@@ -2,7 +2,7 @@
   "name": "lazybicep",
   "displayName": "LazyBicep",
   "description": "A project's Azure infrastructure from one map: the map and answers with help, problems on their lines, generate and validate (the LazyBicep kit in infra/).",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "netmedia",
   "author": {
     "name": "Netmedia",
@@ -91,6 +91,12 @@
         "title": "Start (each change asked)",
         "category": "LazyBicep",
         "icon": "$(play)"
+      },
+      {
+        "command": "lazybicep.startRefreshToken",
+        "title": "Start, with the Static Web Apps' deployment tokens set again",
+        "category": "LazyBicep",
+        "icon": "$(key)"
       },
       {
         "command": "lazybicep.removeAll",
@@ -229,9 +235,14 @@
           "group": "1_run@3"
         },
         {
-          "command": "lazybicep.showPlan",
+          "command": "lazybicep.startRefreshToken",
           "when": "view == lazybicep.project && viewItem == environment",
           "group": "1_run@4"
+        },
+        {
+          "command": "lazybicep.showPlan",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "1_run@5"
         },
         {
           "command": "lazybicep.prepareAnswers",
@@ -289,6 +300,10 @@
         },
         {
           "command": "lazybicep.startInteractive",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.startRefreshToken",
           "when": "lazybicep.active"
         },
         {

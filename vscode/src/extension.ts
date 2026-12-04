@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { defaultShell, runKit } from './kit';
 import { KitError, Problem, ValidateResult, locate, parseValidateOutput, placeProblems } from './problems';
-import { envOfFile, isGenerated, readKitVersion, validateSupport } from './project';
+import { envOfFile, isGenerated, readKitVersion, readMap, staticWebApps, validateSupport } from './project';
 import { BundledKit, bundledKit, existingInfra, hasKit, kitState, needsGenerate, runInit } from './kitTool';
 import { ValidateQueue } from './queue';
 import { RunLock } from './lock';
@@ -237,11 +237,11 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     void vscode.window.showWarningMessage(`LazyBicep: ${lock.holder.label} is running; wait for it to end.`);
     return true;
   };
-  const runEnv = async (mode: Mode, item: { env?: string } | undefined, savedOnly: boolean) => {
+  const runEnv = async (mode: Mode, item: { env?: string } | undefined, savedOnly: boolean, extra: string[] = [], title?: (env: string) => string) => {
     if (busy()) return;
     const env = item?.env ?? (await pickNamedEnvironment(root, savedOnly, mode));
     if (!env || !(await saveAll())) return;
-    await runner.run(mode, { env });
+    await runner.run(mode, { env, extra, title: title?.(env) });
   };
 
   // On save of the map, an answers file, naming.json or the catalog: -Validate -NoBuild, debounced.
@@ -351,6 +351,16 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     vscode.commands.registerCommand('lazybicep.dryRun', (item?: { env?: string }) => runEnv('DryRun', item, false)),
     vscode.commands.registerCommand('lazybicep.check', (item?: { env?: string }) => runEnv('Check', item, true)),
     vscode.commands.registerCommand('lazybicep.startInteractive', (item?: { env?: string }) => runEnv('Start', item, false)),
+    // The Start with -RefreshToken (lazybicep's t): the Static Web Apps' deployment tokens set in GitHub again.
+    vscode.commands.registerCommand('lazybicep.startRefreshToken', async (item?: { env?: string }) => {
+      const mapFile = path.join(root, 'infra', 'infra.map.json');
+      const apps = fs.existsSync(mapFile) ? staticWebApps(readMap(fs.readFileSync(mapFile, 'utf8'))) : [];
+      if (!apps.length) {
+        void vscode.window.showInformationMessage('LazyBicep: the map has no Static Web App, so there is no deployment token to set.');
+        return;
+      }
+      await runEnv('Start', item, false, ['-RefreshToken'], (env) => `Start of ${env}, deployment tokens set again`);
+    }),
     vscode.commands.registerCommand('lazybicep.removeAll', (item?: { env?: string }) => runEnv('Remove', item, true)),
     vscode.commands.registerCommand('lazybicep.addResource', async (item?: { kind?: unknown }) => {
       if (busy() || !(await saveAll())) return;
