@@ -228,3 +228,8 @@ to delete it, while its client id is still in the answers. A repository the GitH
 reported, and the other groups go on.
 
 A single-repository project gets step 4 too: "deploy everything to test" from the UI.
+
+As built (step 5): the setup's `-NewGroup`, `-EditGroup`, `-MoveApp` and `-RemoveGroup` do the changes (the map,
+then generate; what isn't given is asked), and both front ends run them: lazybicep's Deploy groups screen (`k`)
+and VS Code's Deploy groups in the Project view. Removing a group leaves its GitHub environments and app
+registrations, named with the commands to delete them.

@@ -13,10 +13,21 @@ export interface Connection {
   kind: string;
 }
 
+// A deploy group: the apps deployed from one repository (its folder under the project folder, '.' the folder
+// itself), their workflows and deploy-<key>.yml there. None: every app deploys from the project's repository.
+export interface DeployGroup {
+  key: string;
+  name: string;
+  folder: string;
+  repo: string;
+  apps: string[];
+}
+
 export interface MapModel {
   name: string;
   resources: Resource[];
   connections: Connection[];
+  deployGroups: DeployGroup[];
 }
 
 type Json = Record<string, unknown>;
@@ -34,7 +45,16 @@ export function readMap(text: string): MapModel {
   const connections: Connection[] = records(m.connections)
     .filter((c) => typeof c.from === 'string')
     .map((c) => ({ from: str(c.from), to: str(c.to).split('|').filter(Boolean), kind: str(c.kind) }));
-  return { name: isRecord(m.project) ? str(m.project.name) : '', resources, connections };
+  const deployGroups: DeployGroup[] = records(m.deployGroups)
+    .filter((g) => typeof g.key === 'string')
+    .map((g) => ({
+      key: str(g.key),
+      name: str(g.name) || str(g.key),
+      folder: str(g.folder) || '.',
+      repo: str(g.repo),
+      apps: Array.isArray(g.apps) ? g.apps.filter((a): a is string => typeof a === 'string') : [],
+    }));
+  return { name: isRecord(m.project) ? str(m.project.name) : '', resources, connections, deployGroups };
 }
 
 // The map's Static Web Apps: their deployment tokens are what Start with -RefreshToken sets in GitHub again.

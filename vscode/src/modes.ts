@@ -1,6 +1,18 @@
 // The interactive runs' modes and the setup's switches for each (azure-setup.ps1 -Ui). No vscode import.
 
-export type Mode = 'DryRun' | 'Check' | 'Start' | 'Remove' | 'AddResource' | 'RemoveResource' | 'Init';
+export type Mode =
+  | 'DryRun'
+  | 'Check'
+  | 'Start'
+  | 'Remove'
+  | 'AddResource'
+  | 'RemoveResource'
+  | 'Init'
+  | 'Deploy'
+  | 'NewGroup'
+  | 'EditGroup'
+  | 'MoveApp'
+  | 'RemoveGroup';
 
 export const LABELS: Record<Mode, string> = {
   DryRun: 'Dry run',
@@ -10,6 +22,11 @@ export const LABELS: Record<Mode, string> = {
   AddResource: 'Add resource',
   RemoveResource: 'Remove resource',
   Init: 'New project',
+  Deploy: 'Deploy',
+  NewGroup: 'New deploy group',
+  EditGroup: 'Edit deploy group',
+  MoveApp: 'Move an app',
+  RemoveGroup: 'Remove deploy group',
 };
 
 // The setup's switches of a mode. Start: -Interactive, so every question and every change is asked even when the

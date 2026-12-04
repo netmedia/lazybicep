@@ -829,8 +829,40 @@ What changes with groups:
   by no group any more; the setup says so with the command to delete it once every group deploys with its own.
 
 Without `deployGroups` nothing of this applies: one repository, its workflows call `infra/route.ps1`, one app
-registration and one GitHub environment, as before. Coming with the next step: the Deploy groups screen in
-lazybicep and the view in VS Code.
+registration and one GitHub environment, as before.
+
+### Changing the groups
+
+The setup changes the map's groups and generates the workflows, each change shown and confirmed first; what isn't
+given on the command line is asked:
+
+```powershell
+.\infra\azure-setup.ps1 -NewGroup                                     # folder, key, name, apps asked
+.\infra\azure-setup.ps1 -NewGroup -Group clientapps -GroupName "Client apps" -GroupFolder shop-clientapps -GroupApps web
+.\infra\azure-setup.ps1 -EditGroup -Group clientapps -GroupName Storefront    # name, folder, repository
+.\infra\azure-setup.ps1 -MoveApp -Key web -Group backend               # the app's workflow moves with it
+.\infra\azure-setup.ps1 -RemoveGroup -Group clientapps -MoveTo backend  # its apps move to another group
+```
+
+- **New:** the folder is one of the workspace's repositories not in a group yet; its `origin` on GitHub is the
+  group's `repo` (`-GroupRepo` when it has none). The apps it takes leave their group. The first group of a project
+  without groups also makes a group `main` of the project's own repository (folder `.`) for the apps it doesn't
+  take; in a workspace that isn't a repository itself, the first group takes every app (or the rest get a group first).
+- **Edit:** a new folder moves the group's workflows there (the generated ones in the old folder are deleted).
+- **Remove:** the generated workflows in its repository are deleted and `deployGroups.<key>` leaves every
+  environment's answers. Its GitHub environments and app registrations stay: the run names them, with the command
+  to delete each. The last group removed: one repository again.
+- **Then** a start of each environment sets up the GitHub side of a new or moved group (its registration, its
+  environment), and the workflows are committed in each repository `generate.ps1` names.
+
+**lazybicep `k`** shows the groups: each one's repository, folder, `deploy-<key>.yml` and apps, and per environment
+its branch and whether its app registration is set up. `n` new, `e` edit, `m` move an app, `x` remove, `d` deploy
+the selected group to the environment selected on Home, `a` deploy every group, `g` generate. Home's `e` deploys
+the selected environment.
+
+**VS Code**: the Project view's **Deploy groups** lists each group (its repository) with its apps: New deploy group
+on the section, Deploy / Edit / Remove on a group, Move on an app; **Deploy the apps to an environment** on an
+environment. They run on the run panel like the other runs.
 
 ## Deploy
 

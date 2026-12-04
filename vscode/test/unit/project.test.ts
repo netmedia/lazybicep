@@ -14,8 +14,26 @@ describe('readMap', () => {
   });
 
   it('a broken or empty map: nothing, no throw', () => {
-    expect(readMap('{')).toEqual({ name: '', resources: [], connections: [] });
-    expect(readMap('')).toEqual({ name: '', resources: [], connections: [] });
+    expect(readMap('{')).toEqual({ name: '', resources: [], connections: [], deployGroups: [] });
+    expect(readMap('')).toEqual({ name: '', resources: [], connections: [], deployGroups: [] });
+  });
+
+  it('the deploy groups: their repository, folder and apps; a name and folder by default', () => {
+    expect(map.deployGroups).toEqual([]);
+    const m = readMap(
+      JSON.stringify({
+        resources: [],
+        deployGroups: [
+          { key: 'backend', name: 'Backend', folder: 'backend', repo: 'contoso/shop-backend', apps: ['api', 'adminApi'] },
+          { key: 'main', repo: 'contoso/shop', apps: ['web', 7] },
+          { name: 'no key' },
+        ],
+      }),
+    );
+    expect(m.deployGroups).toEqual([
+      { key: 'backend', name: 'Backend', folder: 'backend', repo: 'contoso/shop-backend', apps: ['api', 'adminApi'] },
+      { key: 'main', name: 'main', folder: '.', repo: 'contoso/shop', apps: ['web'] },
+    ]);
   });
 
   it("'a|b' in a connection: either", () => {

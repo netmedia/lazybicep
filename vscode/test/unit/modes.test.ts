@@ -17,8 +17,16 @@ describe('the switches of a run', () => {
     expect(modeArgs('Init', undefined, ['-ImportBicep', 'C:\\p\\main.bicep'])).toEqual(['-Ui', '-Init', '-ImportBicep', 'C:\\p\\main.bicep']);
   });
 
+  it('deploy groups: the group modes with the group, a deploy of one group with -Group after the environment', () => {
+    expect(modeArgs('EditGroup', undefined, ['-Group', 'backend'])).toEqual(['-Ui', '-EditGroup', '-Group', 'backend']);
+    expect(modeArgs('MoveApp', undefined, ['-Key', 'web', '-Group', 'clientapps'])).toEqual(['-Ui', '-MoveApp', '-Key', 'web', '-Group', 'clientapps']);
+    expect(modeArgs('RemoveGroup', undefined, ['-Group', 'clientapps'])).toEqual(['-Ui', '-RemoveGroup', '-Group', 'clientapps']);
+    expect(modeArgs('NewGroup', undefined)).toEqual(['-Ui', '-NewGroup']);
+    expect(modeArgs('Deploy', 'test', ['-Group', 'backend'])).toEqual(['-Ui', '-Deploy', '-Environment', 'test', '-Group', 'backend']);
+  });
+
   it("never a prepared start from here (-Confirm, -PlanHash, -SummaryOnly belong to the plan page)", () => {
-    for (const m of ['DryRun', 'Check', 'Start', 'Remove', 'AddResource', 'RemoveResource', 'Init'] as const) {
+    for (const m of ['DryRun', 'Check', 'Start', 'Remove', 'AddResource', 'RemoveResource', 'Init', 'Deploy', 'NewGroup', 'EditGroup', 'MoveApp', 'RemoveGroup'] as const) {
       const a = modeArgs(m, 'test');
       expect(a).not.toContain('-Confirm');
       expect(a).not.toContain('-PlanHash');

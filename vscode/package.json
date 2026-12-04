@@ -117,6 +117,42 @@
         "icon": "$(remove)"
       },
       {
+        "command": "lazybicep.deploy",
+        "title": "Deploy the apps to an environment",
+        "category": "LazyBicep",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "lazybicep.deployGroup",
+        "title": "Deploy this group to an environment",
+        "category": "LazyBicep",
+        "icon": "$(rocket)"
+      },
+      {
+        "command": "lazybicep.newGroup",
+        "title": "New deploy group",
+        "category": "LazyBicep",
+        "icon": "$(repo-create)"
+      },
+      {
+        "command": "lazybicep.editGroup",
+        "title": "Edit deploy group",
+        "category": "LazyBicep",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "lazybicep.moveApp",
+        "title": "Move an app to another deploy group",
+        "category": "LazyBicep",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "lazybicep.removeGroup",
+        "title": "Remove deploy group",
+        "category": "LazyBicep",
+        "icon": "$(remove)"
+      },
+      {
         "command": "lazybicep.newProject",
         "title": "New project",
         "category": "LazyBicep",
@@ -203,6 +239,16 @@
           "group": "1_runs@2"
         },
         {
+          "command": "lazybicep.newGroup",
+          "when": "view == lazybicep.project && lazybicep.active",
+          "group": "1_runs@3"
+        },
+        {
+          "command": "lazybicep.deploy",
+          "when": "view == lazybicep.project && lazybicep.active",
+          "group": "1_runs@4"
+        },
+        {
           "command": "lazybicep.updateKit",
           "when": "view == lazybicep.project && lazybicep.active",
           "group": "2_kit@1"
@@ -250,6 +296,11 @@
           "group": "2_answers@1"
         },
         {
+          "command": "lazybicep.deploy",
+          "when": "view == lazybicep.project && viewItem == environment",
+          "group": "1_run@6"
+        },
+        {
           "command": "lazybicep.removeAll",
           "when": "view == lazybicep.project && viewItem == environment",
           "group": "9_danger@1"
@@ -263,6 +314,51 @@
           "command": "lazybicep.addResource",
           "when": "view == lazybicep.project && viewItem == kind",
           "group": "inline"
+        },
+        {
+          "command": "lazybicep.newGroup",
+          "when": "view == lazybicep.project && viewItem == deployGroups",
+          "group": "inline"
+        },
+        {
+          "command": "lazybicep.newGroup",
+          "when": "view == lazybicep.project && viewItem == deployGroups",
+          "group": "1_groups@1"
+        },
+        {
+          "command": "lazybicep.deploy",
+          "when": "view == lazybicep.project && viewItem == deployGroups",
+          "group": "1_groups@2"
+        },
+        {
+          "command": "lazybicep.deployGroup",
+          "when": "view == lazybicep.project && viewItem == deployGroup",
+          "group": "inline@1"
+        },
+        {
+          "command": "lazybicep.deployGroup",
+          "when": "view == lazybicep.project && viewItem == deployGroup",
+          "group": "1_run@1"
+        },
+        {
+          "command": "lazybicep.editGroup",
+          "when": "view == lazybicep.project && viewItem == deployGroup",
+          "group": "2_change@1"
+        },
+        {
+          "command": "lazybicep.removeGroup",
+          "when": "view == lazybicep.project && viewItem == deployGroup",
+          "group": "9_danger@1"
+        },
+        {
+          "command": "lazybicep.moveApp",
+          "when": "view == lazybicep.project && viewItem == deployApp",
+          "group": "inline"
+        },
+        {
+          "command": "lazybicep.moveApp",
+          "when": "view == lazybicep.project && viewItem == deployApp",
+          "group": "2_change@1"
         }
       ],
       "commandPalette": [
@@ -332,6 +428,30 @@
         },
         {
           "command": "lazybicep.updateKit",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.deploy",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.deployGroup",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.newGroup",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.editGroup",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.moveApp",
+          "when": "lazybicep.active"
+        },
+        {
+          "command": "lazybicep.removeGroup",
           "when": "lazybicep.active"
         }
       ]
