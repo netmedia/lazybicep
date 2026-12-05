@@ -21,9 +21,10 @@ change is made only when the person says yes.
 2. **The project is a page in the editor**, with tabs, among them **Costs**.
 3. **The catalog is its own pane**, on the right (the secondary side bar); the project page has no Catalog tab.
 4. **Runs are pages** in the editor: one question at a time, with its steps and what it changes.
-5. **Colours as LazySpec uses them:** VS Code's own blue (the theme's button and progress colours) for buttons and
-   bars, so light, dark and high-contrast themes work; Netmedia red only in the banner; green, amber and grey for
-   states (`lazybicep.green`, `lazybicep.amber`, `lazybicep.ink`, `lazybicep.accent` as contributed colours).
+5. **Colours as LazySpec uses them** (changed 05.12.2026, at the release): Netmedia's red, green and amber in the
+   shade for a light or a dark theme. Buttons, links, the selection and the section marks red; bars green; amber
+   for open answers. High contrast keeps the theme's own colours (`lazybicep.*` as contributed colours, LazySpec's
+   values). The mockups show the earlier blue.
 6. **The terminal UI gets chips and bars** in the same release.
 7. **No "last run"** on an environment: the kit keeps no record of runs, and 0.6.0 doesn't add one.
 
@@ -36,7 +37,7 @@ change is made only when the person says yes.
 A webview view, `lazybicep.setup`, replacing today's Project tree:
 
 - **The project:** its title, the state of its environments as dots (complete, open), the map's path, **Open the
-  project** (blue), Validate, Generate and Refresh as icons, a bar *n of 5 environments set up*, and three stat
+  project** (red), Validate, Generate and Refresh as icons, a bar *n of 5 environments set up*, and three stat
   cards (resources, apps, repositories).
 - **Environments:** one row each with its state icon and the actions that fit: Prepare answers (open answers);
   Plan, Start and Deploy (complete); + Set up (not set up). The selected one is the environment the project page

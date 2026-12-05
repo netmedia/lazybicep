@@ -71,7 +71,7 @@ export class RunPage {
     if (answer === BACK) {
       this.answered.pop();
     } else {
-      const shown = a.kind === 'confirm' ? (answer === 'y' ? 'yes' : 'no') : answer === '' ? `${a.default || 'empty'} (default)` : answer;
+      const shown = a.kind === 'confirm' ? (answer === 'y' ? 'yes' : 'no') : answer === '' ? a.default || '(empty)' : answer;
       this.answered.push({ question: shortQuestion(a), answer: shown });
     }
     this.sendSteps();

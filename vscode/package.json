@@ -2,7 +2,7 @@
   "name": "lazybicep",
   "displayName": "LazyBicep",
   "description": "A project's Azure infrastructure from one map: the map and answers with help, problems on their lines, generate and validate (the LazyBicep kit in infra/).",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "netmedia",
   "author": {
     "name": "Netmedia",
@@ -232,7 +232,8 @@
           "type": "webview",
           "id": "lazybicep.catalog",
           "name": "Catalog",
-          "when": "lazybicep.active && !lazybicep.noMap"
+          "when": "lazybicep.active && !lazybicep.noMap",
+          "visibility": "collapsed"
         }
       ]
     },
@@ -413,42 +414,42 @@
     "colors": [
       {
         "id": "lazybicep.accent",
-        "description": "Netmedia's red: the banner's dot and name.",
+        "description": "Netmedia's red: buttons, links, the selection, the banner.",
         "defaults": {
-          "dark": "#e5484d",
-          "light": "#db363f",
-          "highContrast": "#f38518",
-          "highContrastLight": "#b5200d"
+          "light": "#DB363F",
+          "dark": "#FF747C",
+          "highContrast": "#FF747C",
+          "highContrastLight": "#C92030"
         }
       },
       {
         "id": "lazybicep.green",
-        "description": "A complete state: an environment, a deployed run.",
+        "description": "A complete state, the bars: an environment, a deployed run.",
         "defaults": {
-          "dark": "#4fb37f",
-          "light": "#3e9c6a",
-          "highContrast": "#89d185",
-          "highContrastLight": "#388a34"
+          "light": "#3E9C6A",
+          "dark": "#5CBF8A",
+          "highContrast": "#5CBF8A",
+          "highContrastLight": "#2E7D52"
         }
       },
       {
         "id": "lazybicep.amber",
         "description": "Open answers, a budget near its limit.",
         "defaults": {
-          "dark": "#d9a23a",
-          "light": "#c98a1c",
-          "highContrast": "#ffd700",
-          "highContrastLight": "#895503"
+          "light": "#C98A1C",
+          "dark": "#E0A63E",
+          "highContrast": "#E0A63E",
+          "highContrastLight": "#8A5D0F"
         }
       },
       {
         "id": "lazybicep.ink",
         "description": "Quiet text of the pages.",
         "defaults": {
-          "dark": "#9d9d9d",
-          "light": "#6b6b6b",
-          "highContrast": "#ffffff",
-          "highContrastLight": "#292929"
+          "light": "#6B6B6B",
+          "dark": "#A9ADB4",
+          "highContrast": "foreground",
+          "highContrastLight": "foreground"
         }
       }
     ]

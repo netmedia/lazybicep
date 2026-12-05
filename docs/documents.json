@@ -20,7 +20,8 @@
         ["03.12.2026", "0.4.0", "The VS Code extension in detail: screenshots, the Project view, every command, the plan's exit codes, settings"],
         ["03.12.2026", "0.4.1", "VS Code: install-vscode.exe, Add LazyBicep to this project, Update the kit"],
         ["04.12.2026", "0.4.2", "The terminal UI's Prepare answers and Generate; VS Code's Start with the deployment tokens set again"],
-        ["04.12.2026", "0.5.0", "Deploy groups: one setup across several repositories, the Deploy groups screen and view, deploying from here"]
+        ["04.12.2026", "0.5.0", "Deploy groups: one setup across several repositories, the Deploy groups screen and view, deploying from here"],
+        ["05.12.2026", "0.6.0", "The LazySpec look: VS Code's setup view, project page, catalog and run pages; the terminal UI's chips and bars"]
       ]
     }
   ]
