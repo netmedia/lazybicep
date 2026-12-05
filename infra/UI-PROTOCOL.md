@@ -50,10 +50,13 @@ doesn't know (and a run without `hello` is a kit before 0.4.0).
 | `env` | `env`, `ghEnv`, `saved` | The environment of the run: its abbreviation, its GitHub environment, whether its answers are saved |
 | `saved` | `env` | Its answers were written to `infra/environments/<env>.json` |
 | `res` | `key`, `name`, `state`, `group` | What is known about a resource of the map; `state`: `new`, `exists`, `ours`, `shared`, `problem`, `created`, `gone` |
-| `cost` | `currency`, `source`, `rows` (`what`, `amount`), `total`, `totalText` | The monthly cost estimate |
+| `cost` | `currency`, `source`, `rows` (`what`, `amount`, `key`, `size`, `value`), `total`, `totalText` | The monthly cost estimate; a row's `key` is its resource (empty for the map's `costExtras`), `value` the amount as a number (`null` for a text such as `< 0.10`) |
 | `dns` | `title`, `records` (`zone`, `type`, `name`, `relative`, `how`, `value`, `done`) | DNS records to add at the domain's DNS host |
 | `plan` | `env`, `planHash`, `counts` (`created`, `changed`, `deleted`, `irreversible`), `question` | A start with prepared answers: the summary was sent as `line` events, this is its end and the one confirmation that follows |
 | `steps` | `items` (`title`, `where`, `what`) | Next steps a person does by hand |
+| `deploy` | `label`, `repo`, `ref`, `sha`, `message`, `workflow`, `apps`, `after`, `blocked` | `-Deploy`: one workflow run it will start (a group, or an app), before the confirmation: the branch and its last commit, the apps, the runs it waits for; `blocked`: the branch isn't there (nothing starts) |
+| `started` | `label`, `id`, `url` | `-Deploy`: that run started on GitHub |
+| `deployed` | `label`, `conclusion` | `-Deploy`: its end: `success`, `failure`, `cancelled`..., or `skipped` (a run it waits for failed), `not started` |
 | `error` | `text` | The run stopped with an error |
 | `summary` | `env`, `ghEnv`, `open`, `code`, and sometimes `cancelled`, `added`, `removed`, `key`, `deleted` | The end: what is still open, the exit code |
 
@@ -106,6 +109,7 @@ name before it is deleted, `delete prod`): send what the person typed, never a f
 |---|---|
 | `-Validate [-Environment <env> \| -All] [-NoBuild] -Json` | `{ ok, code, map: [...], environments: { <env>: { complete, missing, warnings } }, problems: [...] }` |
 | `-Answers -Environment <env> [-From <file>] -Json` | the same shape, for that environment |
+| `-Cost [-Environment <env>] -Json` | `{ ok, code, environments: { <env>: { ghEnv, currency, source, live, rows: [{ what, amount, key, size, value }], total, totalAmount, budget, budgetEmails } } }`: each environment's estimate from its saved answers (as the `cost` event); `live`: the prices came from prices.azure.com; `amount` and `totalAmount` are texts in the kit's culture |
 | `-SummaryOnly -Environment <env> -Json` | the summary: `{ environment, githubEnvironment, planHash, counts, lines: [{ text, danger }], question, confirm: [...], start }`; `confirm` is what the person types (`start <env>`, production also its name), `start` the command that starts exactly this plan |
 
 `problems` lists every problem once, with where it is, so an editor can show it on its line:

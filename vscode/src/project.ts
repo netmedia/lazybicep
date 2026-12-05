@@ -1,4 +1,4 @@
-// What the tree shows: the map's resources and connections, the environments, the catalog's kinds; and which
+// The map read for the commands: its resources and connections, the deploy groups, the catalog's kinds; and which
 // files are generated. No vscode import: unit-tested on its own.
 import { parse } from 'jsonc-parser';
 
