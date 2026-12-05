@@ -44,26 +44,26 @@ check('the kit stops on a broken answers file: the problems and the report befor
   assert.equal((await ctx.api.validate(false)).code, 3);
 });
 
-check('the tree: environments with their state, resources with connections, the deploy groups, the catalog', async (ctx) => {
-  const tree = ctx.api.tree;
-  const top = tree.getChildren();
-  assert.deepEqual(top.map((n) => n.id), ['environments', 'resources', 'deployGroups', 'catalog']);
-  const envs = tree.getChildren(top[0]);
-  assert.deepEqual(envs.map((n) => n.env), ['test']);
-  assert.equal(tree.getTreeItem(envs[0]).description, '3 open');
-  const resources = tree.getChildren(top[1]);
-  const api = resources.find((n) => n.key === 'api');
-  assert.ok(api, 'no api resource');
-  assert.equal(tree.getTreeItem(api).description, 'appService');
-  assert.ok(tree.getChildren(api).some((l) => l.other === 'plan' && l.direction === 'out'), 'api -> plan missing');
-  assert.deepEqual(tree.getChildren(top[2]), []);
-  assert.equal(tree.getTreeItem(top[2]).description, 'none: one repository');
-  assert.ok(tree.getChildren(top[3]).length >= 20, 'catalog kinds missing');
+check('the views: the setup with the environments and the map, the catalog, the project page with its tabs', async (ctx) => {
+  const views = ctx.api.views;
+  const p = views.project();
+  assert.ok(p && p.hasMap, 'no project read');
+  assert.deepEqual(p.envs.filter((e) => e.saved).map((e) => e.abbr), ['test']);
+  assert.equal(p.envs.find((e) => e.abbr === 'test').open.length, 3);
+  assert.ok(p.resources.some((r) => r.key === 'api' && r.layer === 'apps'), 'no api resource');
+  assert.ok(p.catalog.length >= 20, 'catalog kinds missing');
+  const setup = views.html('setup');
+  assert.match(setup, /<b>test<\/b><span class="grow d">3 answers open<\/span>/);
+  assert.match(setup, /data-run="lazybicep.openProject"/);
+  assert.match(views.html('catalog'), /data-run="lazybicep.addResource"/);
+  await vscode.commands.executeCommand('lazybicep.openProject', { tab: 'groups' });
+  assert.match(views.html('project'), /class="tab on"[^>]*>Deploy groups/);
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 });
 
 check('the commands are there', async () => {
   const all = await vscode.commands.getCommands(true);
-  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit', 'lazybicep.startRefreshToken', 'lazybicep.deploy', 'lazybicep.deployGroup', 'lazybicep.newGroup', 'lazybicep.editGroup', 'lazybicep.moveApp', 'lazybicep.removeGroup'])
+  for (const c of ['lazybicep.validate', 'lazybicep.generate', 'lazybicep.prepareAnswers', 'lazybicep.refresh', 'lazybicep.showPlan', 'lazybicep.dryRun', 'lazybicep.check', 'lazybicep.startInteractive', 'lazybicep.removeAll', 'lazybicep.addResource', 'lazybicep.removeResource', 'lazybicep.newProject', 'lazybicep.addKit', 'lazybicep.updateKit', 'lazybicep.startRefreshToken', 'lazybicep.deploy', 'lazybicep.deployGroup', 'lazybicep.newGroup', 'lazybicep.editGroup', 'lazybicep.moveApp', 'lazybicep.removeGroup', 'lazybicep.openProject', 'lazybicep.openAnswers', 'lazybicep.openCatalogFile', 'lazybicep.help'])
     assert.ok(all.includes(c), c);
 });
 
@@ -141,17 +141,19 @@ check('Dry run of test (-Ui, saved answers: nothing asked): the protocol client 
   assert.deepEqual(writes(), []);
 });
 
-check('Add resource (-Ui): its questions in VS Code inputs, answered with their defaults; the map has it', async (ctx) => {
+check('Add resource (-Ui): its questions on the run page, answered with their defaults; the map has it', async (ctx) => {
   const fs = require('node:fs');
   const mapFile = path.join(ctx.api.root, 'infra', 'infra.map.json');
   const before = fs.readFileSync(mapFile, 'utf8');
+  const page = ctx.api.runner.page;
   let running = true;
-  // A person who takes every offered default: accept whatever input is open.
+  let asked = 0;
+  // A person who takes every offered default: answer whatever question the page shows.
   const accept = (async () => {
     let n = 0;
     while (running && n++ < 400) {
-      await new Promise((r) => setTimeout(r, 250));
-      await vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+      await new Promise((r) => setTimeout(r, 150));
+      if (page.pendingAsk() && page.answerDefault()) asked++;
     }
   })();
   let r;
@@ -164,7 +166,9 @@ check('Add resource (-Ui): its questions in VS Code inputs, answered with their 
   try {
     assert.ok(r, 'not run');
     assert.equal(r.code, 0, `exit ${r.code}`);
-    const map = JSON.parse(fs.readFileSync(mapFile, 'utf8').replace(/^\uFEFF/, ''));
+    assert.ok(asked > 0, 'no question reached the page');
+    assert.equal(page.pendingAsk(), undefined, 'a question was left open');
+    const map = JSON.parse(fs.readFileSync(mapFile, 'utf8').replace(/^﻿/, ''));
     assert.ok(map.resources.some((x) => x.kind === 'storageQueue'), 'no storage queue in the map');
     assert.equal(ctx.api.lock.holder, undefined, 'the lock was kept');
   } finally {

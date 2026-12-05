@@ -190,7 +190,7 @@ describe('answers', () => {
 describe('the log', () => {
   it('a refusal note, a cost table, DNS records, a cancelled run', () => {
     expect(formatEvent({ t: 'note', text: 'X one of B1, S1' })).toEqual(['    ✗ one of B1, S1']);
-    const cost = formatEvent({ t: 'cost', currency: 'EUR', rows: [{ what: 'App Service plan', amount: '12,00 EUR' }], totalText: '12,00 EUR' });
+    const cost = formatEvent({ t: 'cost', currency: 'EUR', rows: [{ what: 'App Service plan', amount: '12,00 EUR', key: 'plan', size: 'B1' }], totalText: '12,00 EUR' });
     expect(cost[cost.length - 1]).toMatch(/Total, about\s+12,00 EUR/);
     const dns = formatEvent({
       t: 'dns',
