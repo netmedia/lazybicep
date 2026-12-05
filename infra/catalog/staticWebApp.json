@@ -25,8 +25,7 @@
     "size": { "answer": "<key>Sku", "param": "<key>Sku", "label": "Static Web App plan of <title>", "options": ["Free", "Standard"], "default": "Free" },
     "cost": { "kind": "staticWebApp", "order": 2, "label": "Static Web App {name} ({size})" },
     "appSettings": [],
-    "deploy": { "workflow": "<key>.yml", "name": "<title>", "source": "<q.source>", "node": "22", "build": { "name": "Build <title>", "run": "npm ci
-npm run build" }, "app": "./<q.source>/<q.output>", "api": "" }
+    "deploy": { "workflow": "<key>.yml", "name": "<title>", "source": "<q.source>", "node": "22", "build": { "name": "Build <title>", "run": "npm ci\nnpm run build" }, "app": "./<q.source>/<q.output>", "api": "" }
   },
   "github": { "tokenSecret": "AZURE_STATIC_WEB_APPS_API_TOKEN_<KEY>" },
   "providers": ["Microsoft.Web"],

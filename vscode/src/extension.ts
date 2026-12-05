@@ -1,6 +1,6 @@
 // LazyBicep for VS Code: a front end to the project's own kit (infra/), as lazybicep is. It never does the work
-// itself: the map and the answers get their schemas, -Validate -Json's problems go on their lines, the tree shows
-// the project, the commands run the kit's scripts. Nothing here starts anything in Azure.
+// itself: the map and the answers get their schemas, -Validate -Json's problems go on their lines, the views show
+// the project (views.ts), the commands run the kit's scripts. Nothing here starts anything in Azure.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -13,7 +13,8 @@ import { RunLock } from './lock';
 import { PlanPanels } from './planView';
 import { Mode } from './modes';
 import { Runner } from './runner';
-import { ProjectTree } from './tree';
+import { Views, catalogFile } from './views';
+import { EnvCost, parseCostOutput } from './model';
 
 const MAP = 'infra/infra.map.json';
 
@@ -24,7 +25,7 @@ export interface Api {
   runner: Runner;
   lock: RunLock;
   last(): ValidateResult | undefined;
-  tree: ProjectTree;
+  views: Views;
   kit: KitTool;
 }
 
@@ -42,11 +43,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
   context.subscriptions.push(output);
   const shell = () => vscode.workspace.getConfiguration('lazybicep').get<string>('powershell') || defaultShell();
   const bundled = bundledKit(context.extensionPath);
+  // The views are there before the kit is (they offer to add it); the project's reads come with start().
+  const hooks: Hooks = {};
+  const views = new Views(
+    context.extensionUri,
+    String((context.extension.packageJSON as { version?: string }).version ?? ''),
+    () => hooks.report?.(),
+    () => (hooks.cost ? hooks.cost() : Promise.reject(new Error('the project is not open yet'))),
+  );
+  context.subscriptions.push(views);
   let started: Promise<Api> | undefined;
   const begin = (root: string): Promise<Api> => {
     if (!started) {
       void vscode.commands.executeCommand('setContext', 'lazybicep.noKit', false);
-      started = start(context, root, output, shell, kit);
+      started = start(context, root, output, shell, kit, views, hooks);
     }
     return started;
   };
@@ -156,7 +166,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Api | 
   return { kit };
 }
 
-async function start(context: vscode.ExtensionContext, root: string, output: vscode.OutputChannel, shell: () => string, kit: KitTool): Promise<Api> {
+// What the views read from the started project: the last report, the estimate.
+interface Hooks {
+  report?: () => ValidateResult | undefined;
+  cost?: () => Promise<Record<string, EnvCost>>;
+}
+
+async function start(context: vscode.ExtensionContext, root: string, output: vscode.OutputChannel, shell: () => string, kit: KitTool, views: Views, hooks: Hooks): Promise<Api> {
   await vscode.commands.executeCommand('setContext', 'lazybicep.active', true);
   // No map yet: the view offers a new project.
   const updateNoMap = () => void vscode.commands.executeCommand('setContext', 'lazybicep.noMap', !fs.existsSync(path.join(root, MAP)));
@@ -165,8 +181,11 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
   const diagnostics = vscode.languages.createDiagnosticCollection('lazybicep');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 10);
   status.command = 'lazybicep.validate';
-  const tree = new ProjectTree(root);
-  context.subscriptions.push(diagnostics, status, vscode.window.registerTreeDataProvider('lazybicep.project', tree));
+  context.subscriptions.push(diagnostics, status);
+  const mapModel = () => {
+    const f = path.join(root, MAP);
+    return fs.existsSync(f) ? readMap(fs.readFileSync(f, 'utf8')) : { name: '', resources: [], connections: [], deployGroups: [] };
+  };
 
   let last: ValidateResult | undefined;
   let kitError = ''; // the last run stopped: its problems are the run before's
@@ -201,8 +220,16 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
   showStatus();
 
   const setupScript = path.join('infra', 'azure-setup.ps1');
+  hooks.report = () => last;
+  // -Cost -Json: each environment's estimate from its answers (prices.azure.com; nothing in Azure is read).
+  hooks.cost = async () => {
+    const r = await runKit(root, shell(), setupScript, ['-Cost', '-Json']);
+    if (r.stderr.trim()) output.appendLine(r.stderr.trim());
+    return parseCostOutput(r.stdout);
+  };
+  views.setRoot(root);
 
-  // -Validate -Json: the problems on their lines, the tree's environments, the status bar. A run that stops (the
+  // -Validate -Json: the problems on their lines, the views' environments, the status bar. A run that stops (the
   // kit's error, output that isn't the report) keeps the problems shown before and says why.
   const runValidate = async (full: boolean): Promise<ValidateResult | undefined> => {
     const support = validateSupport(kitVersion());
@@ -226,7 +253,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
         return undefined;
       }
       setDiagnostics(root, diagnostics, last.problems);
-      tree.setReport(last);
+      views.refresh();
       return last;
     } catch (e) {
       kitError = `can't run ${shell()}: ${(e as Error).message}`;
@@ -244,14 +271,14 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
   // One run that may change something at a time: a plan's start, an interactive run.
   const lock = new RunLock();
   const plans = new PlanPanels(root, shell, output, lock, (_code, next) => {
-    tree.refresh();
+    views.refresh(true);
     void validate(false);
     if (next === 'problems') void vscode.commands.executeCommand('workbench.actions.view.problems');
   });
   const runs = vscode.window.createOutputChannel('LazyBicep runs');
   const runner = new Runner(root, shell, runs, lock, () => {
     updateNoMap();
-    tree.refresh();
+    views.refresh(true);
     void validate(false);
   });
   context.subscriptions.push(runs, runner, vscode.commands.registerCommand('lazybicep.stopRun', () => runner.stop()));
@@ -261,7 +288,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     return true;
   };
   const pickGroup = async (placeHolder: string): Promise<DeployGroup | undefined> => {
-    const groups = tree.map().deployGroups;
+    const groups = mapModel().deployGroups;
     if (!groups.length) {
       void vscode.window.showInformationMessage('LazyBicep: the map has no deploy groups (every app deploys from this repository): New deploy group makes the first.');
       return undefined;
@@ -281,7 +308,10 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     vscode.workspace.onDidSaveTextDocument((doc) => {
       const rel = relative(root, doc.uri);
       if (!rel) return;
-      if (rel === MAP || rel === 'infra/catalog' || rel.startsWith('infra/catalog/')) tree.refresh();
+      if (rel === MAP || rel === 'infra/catalog' || rel.startsWith('infra/catalog/') || !!envOfFile(rel)) {
+        updateNoMap();
+        views.refresh(!!envOfFile(rel));
+      }
       const watched = rel === MAP || rel === 'infra/naming.json' || rel.startsWith('infra/catalog/') || !!envOfFile(rel);
       if (!watched || !vscode.workspace.getConfiguration('lazybicep').get<boolean>('validateOnSave', true)) return;
       if (timer) clearTimeout(timer);
@@ -371,7 +401,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
         output.show(true);
         void vscode.window.showErrorMessage(`LazyBicep: -Answers stopped (exit ${r.code}): see the output.`);
       }
-      tree.refresh();
+      views.refresh(true);
       void validate(false);
     }),
     vscode.commands.registerCommand('lazybicep.showPlan', async (item?: { env?: string }) => {
@@ -401,7 +431,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     }),
     vscode.commands.registerCommand('lazybicep.removeResource', async (item?: { key?: string }) => {
       if (busy()) return;
-      const key = item?.key ?? (await vscode.window.showQuickPick(tree.map().resources.map((r) => ({ label: r.key, description: r.kind })), { placeHolder: 'The resource to take out of the map' }))?.label;
+      const key = item?.key ?? (await vscode.window.showQuickPick(mapModel().resources.map((r) => ({ label: r.key, description: r.kind })), { placeHolder: 'The resource to take out of the map' }))?.label;
       if (!key || !(await saveAll())) return;
       await runner.run('RemoveResource', { extra: ['-Key', key], title: `Remove ${key}` });
     }),
@@ -419,7 +449,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     }),
     vscode.commands.registerCommand('lazybicep.moveApp', async (item?: { key?: string; group?: string }) => {
       if (busy()) return;
-      const groups = tree.map().deployGroups;
+      const groups = mapModel().deployGroups;
       let extra: string[] = [];
       if (item?.key) {
         const to = await vscode.window.showQuickPick(
@@ -439,11 +469,11 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
       await runner.run('RemoveGroup', { extra: ['-Group', g.key], title: `Remove ${g.name}` });
     }),
     vscode.commands.registerCommand('lazybicep.deploy', (item?: { env?: string }) => runEnv('Deploy', item, true, [], (env) => `Deploy to ${env}`)),
-    vscode.commands.registerCommand('lazybicep.deployGroup', async (item?: { group?: DeployGroup }) => {
+    vscode.commands.registerCommand('lazybicep.deployGroup', async (item?: { group?: DeployGroup; env?: string }) => {
       if (busy()) return;
       const g = item?.group ?? (await pickGroup('The deploy group to deploy'));
       if (!g) return;
-      await runEnv('Deploy', undefined, true, ['-Group', g.key], (env) => `Deploy ${g.name} to ${env}`);
+      await runEnv('Deploy', item?.env ? { env: item.env } : undefined, true, ['-Group', g.key], (env) => `Deploy ${g.name} to ${env}`);
     }),
     vscode.commands.registerCommand('lazybicep.newProject', async () => {
       if (busy()) return;
@@ -474,12 +504,39 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
       await runner.run('Init', { extra });
     }),
     vscode.commands.registerCommand('lazybicep.refresh', () => {
-      tree.refresh();
+      views.refresh(true);
       void validate(false);
     }),
-    vscode.commands.registerCommand('lazybicep.openResource', async (key: string) => {
+    // The project page, at a tab (and a layer of the map, an environment).
+    vscode.commands.registerCommand('lazybicep.openProject', (o?: { tab?: unknown; layer?: unknown; env?: unknown }) => {
+      views.openProject({
+        tab: typeof o?.tab === 'string' ? (o.tab as never) : undefined,
+        layer: typeof o?.layer === 'string' ? (o.layer as never) : undefined,
+        env: typeof o?.env === 'string' ? o.env : undefined,
+      });
+    }),
+    vscode.commands.registerCommand('lazybicep.openAnswers', async (item?: { env?: string }) => {
+      const env = item?.env ?? (await pickEnvironment(root, false));
+      if (!env) return;
+      const file = path.join(root, 'infra', 'environments', `${env}.json`);
+      if (fs.existsSync(file)) await vscode.window.showTextDocument(vscode.Uri.file(file));
+      else void vscode.window.showInformationMessage(`LazyBicep: ${env} has no answers yet: Set up prepares them.`);
+    }),
+    vscode.commands.registerCommand('lazybicep.openCatalogFile', async (kind?: string) => {
+      const f = typeof kind === 'string' ? catalogFile(root, kind) : undefined;
+      if (f) await vscode.window.showTextDocument(vscode.Uri.file(f));
+    }),
+    vscode.commands.registerCommand('lazybicep.help', async () => {
+      const f = path.join(root, 'infra', 'LAZYBICEP.md');
+      if (fs.existsSync(f)) await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(f));
+    }),
+    vscode.commands.registerCommand('lazybicep.openResource', async (key?: string) => {
       const uri = vscode.Uri.file(path.join(root, MAP));
       const doc = await vscode.workspace.openTextDocument(uri);
+      if (!key) {
+        await vscode.window.showTextDocument(doc);
+        return;
+      }
       const at = locate(doc.getText(), `resources[key=${key}]`);
       const editor = await vscode.window.showTextDocument(doc);
       const range = new vscode.Range(doc.positionAt(at.offset), doc.positionAt(at.offset + at.length));
@@ -531,7 +588,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
     output.appendLine(`> initintoproject.ps1 ${path.join(root, 'infra')} -Update (exit ${r.code})`);
     output.append(r.stdout);
     if (r.stderr.trim()) output.appendLine(r.stderr.trim());
-    tree.refresh();
+    views.refresh();
     showStatus();
     void validate(false);
     if (r.code !== 0) {
@@ -558,7 +615,7 @@ async function start(context: vscode.ExtensionContext, root: string, output: vsc
   if (vscode.workspace.getConfiguration('lazybicep').get<boolean>('validateOnSave', true) && fs.existsSync(path.join(root, MAP))) {
     void validate(false);
   }
-  return { root, validate, plans, runner, lock, last: () => last, tree, kit };
+  return { root, validate, plans, runner, lock, last: () => last, views, kit };
 }
 
 export function deactivate(): void {}

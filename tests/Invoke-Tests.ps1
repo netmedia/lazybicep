@@ -514,6 +514,20 @@ try {
         if ($r.Out -notmatch 'deploy-clientapps\.yml: web, after backend') { return "the order isn't shown: $($r.Out)" }
         if ($r.Out -notmatch 'deployed \(backend, clientapps\)') { return "no summary: $($r.Out)" }
     }
+    Test-That 'deploy groups: -Ui -Deploy sends each run as deploy, started and deployed events' {
+        $r = Invoke-Kit $ws @('-Ui', '-Deploy', '-Environment', 'test') "y`n" -Utf8Stdin
+        if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+        $events = @($r.Out -split "`r?`n" | Where-Object { $_.StartsWith('@@ui ') } | ForEach-Object { $_.Substring(5) | ConvertFrom-Json })
+        $deploy = @($events | Where-Object { $_.t -eq 'deploy' })
+        if (($deploy | ForEach-Object { $_.label }) -join ',' -ne 'backend,clientapps') { return "deploy events: $($deploy | ConvertTo-Json -Compress)" }
+        $back = $deploy[0]
+        if ($back.repo -ne 'contoso/shop-backend' -or $back.ref -ne 'test' -or -not $back.sha -or $back.workflow -ne 'deploy-backend.yml' -or $back.blocked) { return "backend: $($back | ConvertTo-Json -Compress)" }
+        if (@($deploy[1].after) -join ',' -ne 'backend') { return "clientapps waits for: $(@($deploy[1].after) -join ',')" }
+        $started = @($events | Where-Object { $_.t -eq 'started' })
+        if ($started.Count -ne 2 -or $started[0].url -notmatch '^https://github\.com/contoso/shop-backend/actions/runs/\d+$') { return "started: $($started | ConvertTo-Json -Compress)" }
+        $done = @($events | Where-Object { $_.t -eq 'deployed' })
+        if (($done | ForEach-Object { "$($_.label)=$($_.conclusion)" }) -join ',' -ne 'backend=success,clientapps=success') { return "deployed: $($done | ConvertTo-Json -Compress)" }
+    }
     Test-That 'deploy groups: a failed group stops the groups after it (exit 1); -Group deploys one' {
         $env:LAZYBICEP_FAKE_FAIL = 'deploy-backend.yml'
         try {
@@ -553,6 +567,7 @@ Test-That 'lazybicep k: each group''s repository, workflow, apps and branch per 
     if ($snaps.Count -lt 3) { return "not the groups screen: $screen" }
     foreach ($t in @('DEPLOY GROUPS', 'contoso/shop-backend', 'deploy-backend.yml', 'adminApi', 'deploy it to prod')) { if ($snaps[1] -notmatch [regex]::Escape($t)) { return "no '$t' for backend: $($snaps[1])" } }
     if ($snaps[2] -notmatch 'deploy-clientapps\.yml' -or $snaps[2] -notmatch "$([char]0x2192) main") { return "clientapps (its own branch main on prod): $($snaps[2])" }
+    if ($snaps[1] -notmatch 'NEXT START|SET UP' -or $snaps[1] -notmatch 'NOT SET UP') { return "no chips of the environments: $($snaps[1])" }
     if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
 }
 Test-That '-MoveApp: the app''s workflow moves to the other group''s repository' {
@@ -640,6 +655,7 @@ Test-That 'from another folder: the project''s own kit opens, start test offered
     if ($screen -notmatch [regex]::Escape([string]$map.project.name)) { return "not the project's screen: $screen" }
     if ($screen -notmatch 's  start test') { return "start test not offered: $screen" }
     if ($screen -notmatch 'answers complete') { return "the answers' state isn't shown: $screen" }
+    if ($screen -notmatch "$([char]0x2713) COMPLETE" -or $screen -notmatch 'ANSWERS .+ 100%') { return "no chip or bar of the answers: $screen" }
     if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
 }
 Test-That 'lazybicep p: the answers of an environment without them prepared on the Run screen, no Azure call' {
@@ -822,6 +838,20 @@ Test-That '-Validate -Json: each problem with its file, path and severity' {
         Remove-Item (Join-Path $shop 'infra\environments\stag.json') -ErrorAction SilentlyContinue
         Update-Generated
     }
+}
+Test-That '-Cost -Json: each environment''s estimate by resource with its size, the total and the budget; no Azure call' {
+    $r = Invoke-Kit $shop @('-Cost', '-Json')
+    if ($r.Code -ne 0) { return "exit $($r.Code): $($r.Out) $($r.Err)" }
+    $j = Get-OutJson $r.Out
+    $t = $j.environments.test
+    if (-not $t -or $t.ghEnv -ne 'test' -or -not $t.currency) { return "no test: $($r.Out)" }
+    $plan = @($t.rows | Where-Object { $_.key -eq 'plan' }) | Select-Object -First 1
+    if (-not $plan -or -not $plan.size -or $null -eq $plan.value) { return "no plan row with its size and value: $($r.Out)" }
+    $sum = 0.0
+    foreach ($row in @($t.rows)) { if ($null -ne $row.value) { $sum += [double]$row.value } }
+    if ([Math]::Abs($sum - [double]$t.total) -gt 0.05) { return "the rows add up to $sum, the total is $($t.total)" }
+    if (-not $t.PSObject.Properties['budget']) { return 'no budget' }
+    if ($r.Calls.Count) { return "Azure/GitHub called: $($r.Calls -join ' | ')" }
 }
 $mapSchemaFile = Join-Path $repo 'infra\infra.map.schema.json'
 Test-That 'infra.map.schema.json: its kinds are the catalog''s' {

@@ -206,6 +206,12 @@ asks nothing), that main.bicep and the deploy workflows are what the map makes, 
 and passes the linter (the Bicep CLI). No Azure or GitHub call. Exit 0 complete, 3 with the list of what is
 open. With -Environment: that environment; else (or -All) every environment with answers.
 
+.PARAMETER Cost
+Each environment's estimated monthly cost from its saved answers (with -Environment: that one), as a dry run
+shows it before a start: one row per priced resource with its size, the total and the budget. Prices from
+prices.azure.com (public), else the kit's fallback list prices. No Azure or GitHub call; changes nothing. With
+-Json: one JSON document (infra/UI-PROTOCOL.md, "JSON modes").
+
 .PARAMETER All
 With -Validate: every environment with answers (the default); an error when none has.
 
@@ -317,6 +323,7 @@ param(
     [switch]$Answers,
     [string]$From,
     [switch]$Validate,
+    [switch]$Cost,
     [switch]$All,
     [switch]$Interactive,
     [switch]$SummaryOnly,
@@ -399,6 +406,9 @@ function Show-Usage {
     & $y '  -Validate  [-Environment <env> | -All]  [-Json]'
     & $d '    Offline: the map, naming.json and the answers complete, main.bicep and the'
     & $d '    workflows current, main.bicep compiles and lints. Exit 3 with the list.'
+    & $y '  -Cost  [-Environment <env>]  [-Json]'
+    & $d "    Each environment's estimated monthly cost from its saved answers, with its"
+    & $d '    budget. Read-only: no Azure or GitHub call.'
     & $y '  -Start / -DryRun  -Environment <env>   (complete answers: no questions)'
     & $d '    The summary (what-if, every step, cost, budget, the destructive part in red),'
     & $d '    then ONE confirmation: type "start <env>" (production: also its name).'
@@ -974,10 +984,13 @@ function Get-ContainerAppMonthly($Def, [string]$Region) {
 }
 # The estimate of one environment's answers: what it adds to the monthly bill at list prices, one row per
 # resource with a "cost" in the map. Shared resources from other groups add nothing (their own
-# environment pays for them).
-function Write-CostEstimate([string]$Location, [string]$StaticLocation) {
+# environment pays for them). Each row has its resource's key and size (none for the map's costExtras), so -Cost
+# can set the environments side by side.
+function Get-CostEstimate([string]$Location, [string]$StaticLocation) {
     $rows = New-Object System.Collections.ArrayList
-    function Row([string]$What, $Amount, [string]$Text) { [void]$rows.Add([pscustomobject]@{ What = $What; Amount = $Amount; Text = $Text }) }
+    $rowKey = ''
+    $rowSize = ''
+    function Row([string]$What, $Amount, [string]$Text) { [void]$rows.Add([pscustomobject]@{ What = $What; Amount = $Amount; Text = $Text; Key = $rowKey; Size = $rowSize }) }
     $pennies = '< ' + (0.1).ToString('0.00') # in the current culture, like the other amounts
     # The Container Apps kinds have the kit's own rows when the map gives them none.
     $costed = @($defs | ForEach-Object {
@@ -992,6 +1005,8 @@ function Write-CostEstimate([string]$Location, [string]$StaticLocation) {
         if (-not $r -or -not $r.Name) { continue }
         $size = ''
         if ($def.size) { $size = [string]$script:choices[$def.size.answer] }
+        $rowKey = [string]$def.key
+        $rowSize = $size
         $values = @{ name = $r.Name; size = $size; group = $r.Group }
         $label = Format-Text $cost.label $values
         $kind = [string]$cost.kind
@@ -1039,19 +1054,30 @@ function Write-CostEstimate([string]$Location, [string]$StaticLocation) {
             Row $label 0.0 ('{0:0.00} up to {1:0} GB of logs a month, then {2:0.00} per GB' -f 0.0, $logs.FreeGb, $logs.PerGb)
         }
     }
+    $rowKey = ''
+    $rowSize = ''
     foreach ($extra in @($map.costExtras)) { if ($extra) { Row $extra 0.0 '' } }
     $total = 0.0
     foreach ($r in $rows) { if ($r.Amount) { $total += [double]$r.Amount } }
-    $script:costTotal = $total # the budget's default (Read-Budget)
     $source = "list prices from prices.azure.com, $Location"
     if (-not $script:pricesLive) { $source = 'prices.azure.com not reachable: West Europe list prices in EUR of 2026-10' }
-    $title = "Estimated monthly cost ($Currency; $source)"
-    $totalText = "$($total.ToString('0.00')) $Currency a month (+ logs beyond the free amount; without VAT and discounts)"
     $shown = @(foreach ($r in $rows) {
             $amount = $r.Text
             if ($null -ne $r.Amount -and -not $r.Text) { $amount = ([double]$r.Amount).ToString('0.00') }
-            [ordered]@{ what = $r.What; amount = $amount }
+            $value = $null
+            if ($null -ne $r.Amount) { $value = [Math]::Round([double]$r.Amount, 2) }
+            [ordered]@{ what = $r.What; amount = $amount; key = $r.Key; size = $r.Size; value = $value }
         })
+    return [pscustomobject]@{ Rows = $shown; Total = $total; Source = $source; Live = [bool]$script:pricesLive }
+}
+function Write-CostEstimate([string]$Location, [string]$StaticLocation) {
+    $estimate = Get-CostEstimate $Location $StaticLocation
+    $total = $estimate.Total
+    $source = $estimate.Source
+    $shown = $estimate.Rows
+    $script:costTotal = $total # the budget's default (Read-Budget)
+    $title = "Estimated monthly cost ($Currency; $source)"
+    $totalText = "$($total.ToString('0.00')) $Currency a month (+ logs beyond the free amount; without VAT and discounts)"
     if ($script:ui) {
         Head $title
         Send ([ordered]@{ t = 'cost'; currency = $Currency; source = $source; rows = $shown; total = $total.ToString('0.00'); totalText = $totalText })
@@ -4942,6 +4968,58 @@ function Invoke-Validate {
     return (Write-AnswerReport $report $mapProblems 'validate')
 }
 
+# -Cost: each environment's estimate from its saved answers, as a dry run makes it (Get-CostEstimate): the names
+# and the groups resources are shared from are the saved ones, the sizes the saved answers (else the map's
+# defaults). Read-only and without Azure: only prices.azure.com is asked.
+function Invoke-Cost {
+    $envs = @()
+    if ($Environment) { $envs = @($Environment) }
+    else { $envs = @(Get-ChildItem (Join-Path $infra 'environments') -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { $_.BaseName } | Where-Object { $naming.environments.PSObject.Properties[$_] } | Sort-Object) }
+    $out = [ordered]@{}
+    foreach ($e in $envs) {
+        $saved = Read-Json (Join-Path $infra "environments\$e.json")
+        if (-not $saved) { if ($Environment) { throw "$e has no answers yet (infra/environments/$e.json)." } else { continue } }
+        $script:envAbbr = $e
+        $script:res = [ordered]@{}
+        foreach ($def in $defs) {
+            $name = ''
+            $group = ''
+            if ($saved.names -and $saved.names.PSObject.Properties[[string]$def.key]) { $name = [string]$saved.names.([string]$def.key) }
+            if ($saved.groups -and $saved.groups.PSObject.Properties[[string]$def.key]) { $group = [string]$saved.groups.([string]$def.key) }
+            $script:res[[string]$def.key] = [pscustomobject]@{ Name = $name; Group = $group }
+        }
+        $script:choices = @{}
+        foreach ($p in @($saved.PSObject.Properties)) { if ($p.Value -is [string]) { $script:choices[$p.Name] = [string]$p.Value } }
+        foreach ($def in @($defs | Where-Object { $_.size -and $_.size.answer })) {
+            if (-not $script:choices[[string]$def.size.answer]) { $script:choices[[string]$def.size.answer] = [string]$def.size.default }
+        }
+        $location = [string]$saved.location
+        if (-not $location) { $location = [string]$map.regions.default }
+        $staticLocation = [string]$saved.staticLocation
+        if (-not $staticLocation) { $staticLocation = $location }
+        $script:pricesLive = $true
+        $estimate = Get-CostEstimate $location $staticLocation
+        $out[$e] = [ordered]@{
+            ghEnv = [string]$naming.environments.$e; currency = $Currency; source = $estimate.Source; live = $estimate.Live
+            rows = @($estimate.Rows); total = [Math]::Round($estimate.Total, 2); totalAmount = $estimate.Total.ToString('0.00'); budget = [string]$saved.budget; budgetEmails = [string]$saved.budgetEmails
+        }
+    }
+    if ($Json) {
+        [Console]::Out.WriteLine((ConvertTo-Json -Depth 6 -InputObject ([ordered]@{ ok = $true; code = $exitDone; environments = $out })))
+        return $exitDone
+    }
+    if (-not $out.Count) { Note 'no environment has answers yet'; return $exitDone }
+    foreach ($e in @($out.Keys)) {
+        $c = $out[$e]
+        Head "Estimated monthly cost of $e ($Currency; $($c.source))"
+        foreach ($r in $c.rows) { Note ("{0,-64} {1}" -f $r.what, $r.amount) }
+        Note ('-' * 80)
+        Note ("{0,-64} {1}" -f 'Total, about', "$(([double]$c.total).ToString('0.00')) $Currency a month")
+        if ($c.budget -and $c.budget -ne '-') { Note ("{0,-64} {1}" -f 'Budget', "$($c.budget) $Currency a month") }
+    }
+    return $exitDone
+}
+
 # A problem of -Validate -Json with where it is: the file, and the path in it when the text starts with one
 # (an answer: names.api, subscriptionId; a resource of the map: resources[key=api]).
 function ConvertTo-Problem([string]$Text, [string]$Env, [string]$Severity) {
@@ -7225,13 +7303,18 @@ function Invoke-Deploy {
         $refs[$run.Label] = $ref
         $commit = $null
         if ($ref) { $commit = Try-Gh @('api', "repos/$($run.Repo)/commits/$([uri]::EscapeDataString($ref))") -Json }
-        if (-not $commit) { Missing "$($run.Label): $($run.Repo) has no branch $(if ($ref) { $ref } else { '(its default one is unknown)' }) (or no access with the GitHub CLI's account)"; $blocked += $run.Label; continue }
+        if (-not $commit) {
+            if ($script:ui) { Send ([ordered]@{ t = 'deploy'; label = $run.Label; repo = $run.Repo; ref = $ref; sha = ''; message = ''; workflow = $run.Workflow; apps = @($run.Apps); after = @($run.After); blocked = $true }) }
+            Missing "$($run.Label): $($run.Repo) has no branch $(if ($ref) { $ref } else { '(its default one is unknown)' }) (or no access with the GitHub CLI's account)"; $blocked += $run.Label; continue
+        }
         $message = ([string]$commit.commit.message -split "`n")[0]
         if ($message.Length -gt 50) { $message = $message.Substring(0, 50) + '...' }
         $sha = [string]$commit.sha
         if ($sha.Length -gt 7) { $sha = $sha.Substring(0, 7) }
         $after = ''
         if (@($run.After).Count) { $after = ", after $(@($run.After) -join ', ')" }
+        # The page of a front end (-Ui) shows each run as a card: what it deploys, then started, then its end.
+        if ($script:ui) { Send ([ordered]@{ t = 'deploy'; label = $run.Label; repo = $run.Repo; ref = $ref; sha = $sha; message = $message; workflow = $run.Workflow; apps = @($run.Apps); after = @($run.After); blocked = $false }) }
         Note ("{0,-14} {1,-30} {2} @ {3}  {4}" -f $run.Label, $run.Repo, $ref, $sha, $message)
         Note ("{0,-14} {1}: {2}{3}" -f '', $run.Workflow, (@($run.Apps) -join ', '), $after)
     }
@@ -7255,9 +7338,18 @@ function Invoke-Deploy {
         $started = @()
         foreach ($run in $level) {
             $failedBefore = @(@($run.After) | Where-Object { $state[$_] -ne 'success' })
-            if ($failedBefore.Count) { Missing "$($run.Label): not started ($($failedBefore -join ', ') didn't deploy)"; $state[$run.Label] = 'skipped'; continue }
+            if ($failedBefore.Count) {
+                Missing "$($run.Label): not started ($($failedBefore -join ', ') didn't deploy)"; $state[$run.Label] = 'skipped'
+                if ($script:ui) { Send ([ordered]@{ t = 'deployed'; label = $run.Label; conclusion = 'skipped' }) }
+                continue
+            }
             $id = Start-DeployRun $run $refs[$run.Label] $ghEnv
-            if (-not $id) { $state[$run.Label] = 'not started'; continue }
+            if (-not $id) {
+                $state[$run.Label] = 'not started'
+                if ($script:ui) { Send ([ordered]@{ t = 'deployed'; label = $run.Label; conclusion = 'not started' }) }
+                continue
+            }
+            if ($script:ui) { Send ([ordered]@{ t = 'started'; label = $run.Label; id = [string]$id; url = "https://github.com/$($run.Repo)/actions/runs/$id" }) }
             Note "$($run.Label): https://github.com/$($run.Repo)/actions/runs/$id"
             $started += [pscustomobject]@{ Run = $run; Id = $id }
         }
@@ -7267,6 +7359,7 @@ function Invoke-Deploy {
             $conclusion = 'unknown'
             if ($done -and $done.conclusion) { $conclusion = [string]$done.conclusion }
             $state[$s.Run.Label] = $conclusion
+            if ($script:ui) { Send ([ordered]@{ t = 'deployed'; label = $s.Run.Label; conclusion = $conclusion }) }
             if ($conclusion -eq 'success') { Ok "$($s.Run.Label) deployed to $ghEnv ($($s.Run.Workflow))" }
             else { Missing "$($s.Run.Label): $($s.Run.Workflow) ended $conclusion (gh run view $($s.Id) --repo $($s.Run.Repo) --log-failed)" }
         }
@@ -7291,6 +7384,7 @@ function Select-Mode {
     if ($MoveApp) { return 'moveapp' }
     if ($RemoveGroup) { return 'removegroup' }
     if ($Validate) { return 'validate' }
+    if ($Cost) { return 'cost' }
     if ($Answers) { return 'answers' }
     # -SummaryOnly is a start's plan pass and its summary (the same text and hash as the start), then nothing.
     if ($SummaryOnly) { return 'start' }
@@ -7340,6 +7434,7 @@ try {
     elseif ($script:mode -eq 'remove') { $code = Invoke-Remove }
     elseif ($script:mode -eq 'deploy') { $code = Invoke-Deploy }
     elseif ($script:mode -eq 'validate') { $code = Invoke-Validate }
+    elseif ($script:mode -eq 'cost') { $code = Invoke-Cost }
     elseif ($script:mode -eq 'answers') { $code = Invoke-Answers }
     else {
         # The map's modes write files only at their end, so '<' works in them too until then.

@@ -2,6 +2,7 @@
 // start of exactly that plan (-Confirm with what the person typed, -PlanHash) and what its exit code means.
 // No vscode import: unit-tested on its own.
 import { KitError } from './problems';
+import { BASE_CSS, icon } from './ui';
 
 export interface PlanLine {
   text: string;
@@ -131,6 +132,15 @@ export function startExit(code: number, env: string): ExitMeaning {
   }
 }
 
+// The pages' look (ui.ts): VS Code's theme, the line icons.
+const head = (title: string, sub = '') => `<div class="pagehead"><div class="h">${icon('lb')}${escape(title)}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+const PAGE_CSS = `
+  body { padding: 0 40px 24px; }
+  .pagehead { padding-top: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--vscode-panel-border); margin-bottom: 12px; }
+  .pagehead .h { display: flex; align-items: center; gap: 10px; font-size: 1.15em; font-weight: 600; } .pagehead .h .ico { width: 18px; height: 18px; }
+  .pagehead .sub { color: var(--vscode-descriptionForeground); margin-top: 4px; }
+`;
+
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // A page without a plan: reading it, the open answers, the kit's error.
@@ -142,14 +152,13 @@ export function renderMessageHtml(title: string, lines: string[], cspSource: str
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline';">
 <title>${escape(title)}</title>
-<style>
-  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 20px; }
-  h1 { font-size: 1.3em; font-weight: 600; margin: 16px 0 8px; color: ${color}; }
-  li, p { margin: 4px 0; }
+<style>${BASE_CSS}${PAGE_CSS}
+  .pagehead .h { color: ${color}; }
+  li, p { margin: 4px 0; line-height: 1.5; }
 </style>
 </head>
 <body>
-<h1>${escape(title)}</h1>
+${head(title)}
 ${lines.length > 1 ? `<ul>${lines.map((l) => `<li>${escape(l)}</li>`).join('')}</ul>` : lines.map((l) => `<p>${escape(l)}</p>`).join('')}
 </body>
 </html>`;
@@ -177,17 +186,17 @@ export function renderDnsHtml(
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'unsafe-inline';">
 <title>DNS records</title>
-<style>
-  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 20px; }
-  h1 { font-size: 1.3em; font-weight: 600; margin: 16px 0 8px; }
-  h2 { font-size: 1.05em; font-weight: 600; margin: 16px 0 6px; }
-  table { border-collapse: collapse; }
-  th, td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--vscode-panel-border); }
+<style>${BASE_CSS}${PAGE_CSS}
+  h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; margin: 16px 0 6px; }
+  table { border-collapse: collapse; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); }
+  th { font-size: 11px; font-weight: 700; text-transform: uppercase; background: var(--vscode-sideBar-background); }
+  th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--vscode-panel-border); }
+  td:first-child { color: var(--nm-green); }
   code { font-family: var(--vscode-editor-font-family); user-select: all; }
 </style>
 </head>
 <body>
-<h1>${escape(title)}</h1>
+${head(title, 'A click on a name or value selects it to copy.')}
 ${tables}
 </body>
 </html>`;
@@ -212,28 +221,21 @@ export function renderPlanHtml(plan: Plan, nonce: string, cspSource: string, bus
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Plan for ${escape(plan.environment)}</title>
-<style nonce="${nonce}">
-  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 20px 24px; }
-  h1 { font-size: 1.3em; font-weight: 600; margin: 16px 0 4px; }
-  .sub { color: var(--vscode-descriptionForeground); margin-bottom: 12px; }
+<style nonce="${nonce}">${BASE_CSS}${PAGE_CSS}
   .counts { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-  .count { border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 6px 10px; min-width: 88px; }
-  .count b { display: block; font-size: 1.4em; }
-  .count.danger { border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
+  .count { border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 5px 10px; min-width: 96px; background: var(--vscode-editor-background); color: var(--vscode-descriptionForeground); }
+  .count b { display: block; font-size: 1.3em; font-weight: 600; color: var(--vscode-foreground); font-variant-numeric: tabular-nums; }
+  .count.danger { border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); } .count.danger b { color: var(--vscode-errorForeground); }
   .summary { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); white-space: pre;
-    background: var(--vscode-textCodeBlock-background); padding: 10px 12px; border-radius: 4px; overflow-x: auto; }
+    background: var(--vscode-textCodeBlock-background); padding: 10px 12px; border-radius: 3px; overflow-x: auto; border: 1px solid var(--vscode-panel-border); }
   .line.heading { font-weight: 600; }
   .line.danger { color: var(--vscode-errorForeground); }
   .question { margin: 16px 0 10px; ${danger ? 'color: var(--vscode-errorForeground); font-weight: 600;' : ''} }
-  button { font: inherit; padding: 6px 14px; border: none; border-radius: 2px; cursor: pointer; margin-right: 8px;
-    color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
-  button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-  button:disabled { opacity: 0.5; cursor: default; }
+  .btn { margin-right: 6px; }
 </style>
 </head>
 <body>
-<h1>Plan for ${escape(plan.environment)}</h1>
-<div class="sub">GitHub environment ${escape(plan.githubEnvironment)} &middot; plan ${escape(plan.planHash)}</div>
+${head(`Plan for ${plan.environment}`, `GitHub environment ${escape(plan.githubEnvironment)} &middot; plan ${escape(plan.planHash)}`)}
 <div class="counts">
   <div class="count"><b>${c.created}</b>created</div>
   <div class="count"><b>${c.changed}</b>changed</div>
@@ -242,8 +244,8 @@ export function renderPlanHtml(plan: Plan, nonce: string, cspSource: string, bus
 </div>
 <div class="summary">${lines}</div>
 <p class="question">${escape(plan.question)}</p>
-<button id="start"${busy ? ' disabled' : ''}>Start this plan&hellip;</button>
-<button id="refresh" class="secondary"${busy ? ' disabled' : ''}>Read the plan again</button>
+<button class="btn" id="start"${busy ? ' disabled' : ''}>Start this plan&hellip;</button>
+<button class="btn secondary" id="refresh"${busy ? ' disabled' : ''}>Read the plan again</button>
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   document.getElementById('start').addEventListener('click', () => vscode.postMessage({ type: 'start', planHash: ${JSON.stringify(plan.planHash)} }));

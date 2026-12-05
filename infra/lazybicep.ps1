@@ -247,7 +247,7 @@ function C([int]$Code) { return [string][char]$Code }
 $g = @{
     h = C 0x2500; v = C 0x2502; tl = C 0x256D; tr = C 0x256E; bl = C 0x2570; br = C 0x256F; lt = C 0x251C; rt = C 0x2524; tt = C 0x252C; bt = C 0x2534
     dot = C 0x25CF; ring = C 0x25CB; diamond = C 0x25C6; check = C 0x2713; cross = C 0x2717; arrow = C 0x2192; tri = C 0x25B8; ell = C 0x2026
-    mid = C 0x00B7; bar = C 0x258C; caret = C 0x203A; cursor = C 0x2581; up = C 0x2191; down = C 0x2193; dash = C 0x2013
+    mid = C 0x00B7; bar = C 0x258C; caret = C 0x203A; cursor = C 0x2581; up = C 0x2191; down = C 0x2193; dash = C 0x2013; full = C 0x2588
 }
 $spinner = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F) | ForEach-Object { C $_ }
 # SGR parameters (256 colours).
@@ -255,6 +255,8 @@ $st = @{
     text = ''; muted = '38;5;245'; faint = '38;5;240'; bold = '1'; accent = '38;5;75'; title = '1;38;5;117'; ok = '38;5;114'; warn = '38;5;221'
     err = '38;5;203'; shared = '38;5;141'; border = '38;5;239'; sel = '48;5;236'; key = '1;38;5;222'; danger = '1;38;5;203'; brand = '1;38;5;16;48;5;209'
     chip = '38;5;250;48;5;238'; chipOn = '1;38;5;16;48;5;75'; chipDanger = '1;38;5;16;48;5;203'; head = '1;38;5;153'
+    # States as chips (LazySpec's): done, open, not there yet; a bar's filled and empty part.
+    chipOk = '1;38;5;16;48;5;114'; chipWarn = '1;38;5;16;48;5;221'; chipFaint = '38;5;246;48;5;237'; barOn = '38;5;114'; barOff = '38;5;238'
     # Netmedia's signature: a coral bar and name, a teal underlined link.
     brandBar = '38;5;209'; brandName = '1;38;5;117'; netmedia = '1;38;5;209'; brandLink = '4;38;5;80'
 }
@@ -774,20 +776,45 @@ function Full-Rows($Rows, [int]$W, $Lines) {
     return , $out
 }
 
+# An environment's answers as a share: its answers (the answers file's own values, not the names or the
+# groups) and how many of them are open (-Validate's list, those without a dot). The VS Code extension counts
+# the same way.
+function Get-AnswerCount($Saved, $Missing) {
+    $total = @($Saved.PSObject.Properties | Where-Object { $_.Name -ne '$schema' -and $_.Value -is [string] }).Count
+    $open = @($Missing | Where-Object { ([string]$_ -split ':')[0] -notmatch '\.' }).Count
+    return [pscustomobject]@{ Done = [Math]::Max(0, $total - $open); Total = $total }
+}
+# A bar of $N cells, $Done of $Total filled.
+function Get-Bar([int]$Done, [int]$Total, [int]$N = 24) {
+    $on = 0
+    if ($Total) { $on = [int][Math]::Round($N * $Done / $Total) }
+    return @((S ([string]$g.full * $on) $st.barOn), (S ([string]$g.full * ($N - $on)) $st.barOff))
+}
+
 function Get-EnvDetails($Env, [int]$Width) {
     $lines = New-Object Collections.ArrayList
     $s = $Env.Saved
-    $head = @((S " $($Env.Abbr) " $st.chipOn), (S "  $($Env.Full)" $st.title))
+    $rd = $script:ready[$Env.Abbr]
+    $head = @((S " $($Env.Abbr) " $st.chipOn), (S "  $($Env.Full)  " $st.title))
+    if ($s -and $rd -and $rd.Complete) { $head += (S " $($g.check) COMPLETE " $st.chipOk) }
+    elseif ($s -and $rd) { $head += (S " $($rd.Missing.Count) OPEN " $st.chipWarn) }
+    elseif (-not $s) { $head += (S ' NOT SET UP ' $st.chipFaint) }
     if ($s) { $head += (S "   infra/environments/$($Env.Abbr).json" $st.muted) }
     else {
-        $head += (S '   not set up yet: names by the rules' $st.warn)
+        $head += (S '   names by the rules' $st.warn)
         # A dry run or start offers to start from another environment's answers.
         $from = @($script:envs | Where-Object { $_.Saved } | ForEach-Object { $_.Abbr })
         if ($from.Count) { $head += (S "; d or s can copy $($from -join ' or ')'s answers" $st.muted) }
     }
     [void]$lines.Add($head)
-    $rd = $script:ready[$Env.Abbr]
     if ($s -and $rd) {
+        $count = Get-AnswerCount $s $rd.Missing
+        $pct = 0
+        if ($count.Total) { $pct = [int][Math]::Round(100 * $count.Done / $count.Total) }
+        $barW = [Math]::Max(8, [Math]::Min(24, $Width - 30))
+        $pctStyle = $st.warn
+        if ($rd.Complete) { $pctStyle = $st.ok }
+        [void]$lines.Add(@(@(S ' ANSWERS  ' $st.title) + (Get-Bar $count.Done $count.Total $barW) + @((S "  $pct%" $pctStyle), (S "  $($count.Done) of $($count.Total)" $st.muted))))
         if ($rd.Complete) { [void]$lines.Add(@((S " $($g.check) " $st.ok), (S "answers complete: s shows the summary, then type " $st.muted), (S "start $($Env.Abbr)" $st.accent))) }
         else {
             $first = @($rd.Missing | Select-Object -First 3 | ForEach-Object { ([string]$_ -split ':')[0] })
@@ -1163,13 +1190,13 @@ function Get-GroupDetails($Grp, [int]$Width) {
     [void]$lines.Add(@())
     [void]$lines.Add(@(S ' ENVIRONMENTS' $st.title))
     foreach ($e in $script:envs) {
-        if (-not $e.Saved) { [void]$lines.Add(@((S "   $(Pad $e.Abbr 6)" $st.faint), (S 'not set up' $st.faint))); continue }
+        if (-not $e.Saved) { [void]$lines.Add(@((S "   $(Pad $e.Abbr 6)" $st.faint), (S ' NOT SET UP ' $st.chipFaint))); continue }
         $b = [string]$e.Saved.branch
         $own = $e.Saved.deployGroups -and $e.Saved.deployGroups.($Grp.key)
         if ($own -and $e.Saved.deployGroups.($Grp.key).branch) { $b = [string]$e.Saved.deployGroups.($Grp.key).branch }
         if ($b -eq '-') { $b = 'manual runs' }
-        $reg = @((S "  $($g.ring) app registration with the next start" $st.faint))
-        if ($own -and $e.Saved.deployGroups.($Grp.key).clientId) { $reg = @((S "  $($g.check) app registration" $st.ok)) }
+        $reg = @((S ' NEXT START ' $st.chipWarn), (S '  its app registration is made then' $st.faint))
+        if ($own -and $e.Saved.deployGroups.($Grp.key).clientId) { $reg = @((S " $($g.check) SET UP " $st.chipOk), (S '  app registration' $st.muted)) }
         [void]$lines.Add(@((S "   $(Pad $e.Abbr 6)" $st.bold), (S "$($g.arrow) $(Pad $b 14)" $st.accent)) + $reg)
     }
     return , $lines

@@ -45,12 +45,28 @@ export type UiEvent =
   | { t: 'env'; env: string; ghEnv: string; saved: boolean }
   | { t: 'saved'; env: string }
   | { t: 'res'; key: string; name: string; state: string; group: string }
-  | { t: 'cost'; currency: string; rows: { what: string; amount: string }[]; totalText: string }
+  | { t: 'cost'; currency: string; rows: { what: string; amount: string; key: string; size: string }[]; totalText: string }
+  | { t: 'deploy'; run: DeployRun }
+  | { t: 'started'; label: string; id: string; url: string }
+  | { t: 'deployed'; label: string; conclusion: string }
   | { t: 'dns'; title: string; records: DnsRecord[] }
   | { t: 'plan'; env: string; planHash: string; question: string }
   | { t: 'steps'; items: { title: string; where: string; what: string[] }[] }
   | { t: 'summary'; summary: Summary }
   | { t: 'unknown'; name: string }; // a newer kit's event: ignored (protocol rule)
+
+// -Deploy: one workflow run it will start (a group's deploy-<group>.yml, or an app's workflow).
+export interface DeployRun {
+  label: string;
+  repo: string;
+  ref: string;
+  sha: string;
+  message: string;
+  workflow: string;
+  apps: string[];
+  after: string[];
+  blocked: boolean;
+}
 
 export interface DnsRecord {
   zone: string;
@@ -126,9 +142,28 @@ function toEvent(e: Json): UiEvent {
       return {
         t,
         currency: str(e.currency),
-        rows: (Array.isArray(e.rows) ? e.rows : []).filter(isRecord).map((r) => ({ what: str(r.what), amount: str(r.amount) })),
+        rows: (Array.isArray(e.rows) ? e.rows : []).filter(isRecord).map((r) => ({ what: str(r.what), amount: str(r.amount), key: str(r.key), size: str(r.size) })),
         totalText: str(e.totalText),
       };
+    case 'deploy':
+      return {
+        t,
+        run: {
+          label: str(e.label),
+          repo: str(e.repo),
+          ref: str(e.ref),
+          sha: str(e.sha),
+          message: str(e.message),
+          workflow: str(e.workflow),
+          apps: strings(e.apps).filter(Boolean),
+          after: strings(e.after).filter(Boolean),
+          blocked: e.blocked === true,
+        },
+      };
+    case 'started':
+      return { t, label: str(e.label), id: str(e.id), url: str(e.url) };
+    case 'deployed':
+      return { t, label: str(e.label), conclusion: str(e.conclusion) };
     case 'dns':
       return {
         t,

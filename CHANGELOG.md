@@ -4,6 +4,29 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
+## Unreleased (0.6.0: the LazySpec look)
+
+The plan: [docs/plans/vscode-look.md](docs/plans/vscode-look.md). Steps 1 to 6 are in; the release (screenshots,
+the guide, the versions) follows.
+
+- **VS Code, the setup view** in place of the Project tree: the project with its state, the environments (each
+  with its actions), the map by layer, the deploy groups, Netmedia's banner. Without the kit or a map it offers
+  Add LazyBicep or New project.
+- **VS Code, the project page** in the editor, with tabs: Resources (by layer, with the names of an environment),
+  Connections, Environments (the answers as a bar, the open ones, Deploy, Plan, Dry run, Start), Deploy groups (each
+  group's repository, the group it waits for, its environments) and Costs (each environment's estimate against its
+  budget, the resources side by side).
+- **VS Code, the catalog** as its own view: every kind by layer, a filter, All / In the map, a kind's card with
+  what it needs and asks, Add to the map. It can be dragged to the secondary side bar.
+- **VS Code, runs as pages:** a run's questions as cards on a page of their own (Next, Back, Cancel), its steps
+  and answers, what happens; a deploy shows each workflow run with its branch, commit, state and Actions link.
+  The plan and DNS pages have the same look.
+- **The kit:** `-Cost [-Environment <env>] [-Json]`, each environment's estimate from its saved answers (no Azure
+  call); `-Deploy -Ui` sends each run as `deploy`, `started` and `deployed` events (`infra/UI-PROTOCOL.md`).
+- **The terminal UI:** the environment's state as a chip (COMPLETE, n OPEN, NOT SET UP), the answers as a bar;
+  the Deploy groups screen's environments as SET UP, NEXT START, NOT SET UP.
+- **Fixed:** `infra/catalog/staticWebApp.json` had a raw line break in a string, which strict JSON readers refuse.
+
 ## 0.5.0 (2026-12-04; deploy groups, one setup across several repositories)
 
 The plan: [docs/plans/multi-repo.md](docs/plans/multi-repo.md). All five steps are in:
