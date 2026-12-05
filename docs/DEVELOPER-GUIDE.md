@@ -4,7 +4,7 @@ How to install LazyBicep, add it to a project, and use it there. Reference for e
 
 ## Overview
 
-LazyBicep (v0.5.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
+LazyBicep (v0.6.0) keeps a project's whole Azure infrastructure in **one map** (`infra/infra.map.json`) and sets it up, checks it, changes it and removes it environment by environment, from a terminal UI, VS Code or plain PowerShell. Use it on every Netmedia project that runs on Azure.
 
 What you get:
 
@@ -29,7 +29,7 @@ The pieces:
 | `analyze.ps1` | `infra\` | Reads the solution and suggests resources |
 | `import.ps1` | `infra\` | Reads existing Azure resource groups and suggests a map (read-only) |
 | `route.ps1` | `infra\` | Tells a workflow which environment a branch deploys to |
-| VS Code extension | `vscode\lazybicep.vsix` in the LazyBicep repo (`install-vscode.exe`), and on every GitHub release | Adds LazyBicep to a project and updates its kit; the map with help, problems on their lines, the plan and its start, the UI's runs |
+| VS Code extension | `vscode\lazybicep.vsix` in the LazyBicep repo (`install-vscode.exe`), and on every GitHub release | Adds LazyBicep to a project and updates its kit; the setup view, the project page (resources, environments, deploy groups, costs), the catalog; the map with help, problems on their lines, the plan and its start, the UI's runs as pages |
 | `install-vscode.exe` / `.ps1` / `.sh` | LazyBicep repo | Installs the VS Code extension in VS Code, Cursor, Windsurf, VSCodium |
 
 Every script explains itself: run it with `-Help` (or `-h`). In the UI, `?` shows the keys of the current screen. Full reference: `infra/LAZYBICEP.md` in any project.
@@ -89,7 +89,7 @@ cd D:\Development\Netmedia\LazyBicep
 .\initintoproject.exe D:\Development\Netmedia\Shop\shop-backend\infra -Layout workspace   # the kit into D:\Development\Netmedia\Shop\infra
 ```
 
-**Or from VS Code**, without a clone of LazyBicep: with the extension installed, open the project's folder. The LazyBicep view offers **Add LazyBicep to this project**, which runs the extension's own copy of `initintoproject` (see [The VS Code extension](#the-vs-code-extension)).
+**Or from VS Code**, without a clone of LazyBicep: with the extension installed, open the project's folder. The LazyBicep Setup view offers **Add LazyBicep to this project**, which runs the extension's own copy of `initintoproject` (see [The VS Code extension](#the-vs-code-extension)).
 
 What ends up in the project:
 
@@ -121,7 +121,7 @@ The update replaces only the files `kit.json` lists; the map, `naming.json`, `en
 
 Start it from the project root with `.\lazybicep.exe` (or `.\infra\lazybicep.ps1 -Environment test` to preselect an environment), or from anywhere with `lazybicep.exe -Project <folder>`: it opens that project's `infra\` and runs the project's own kit from its root. The UI does no work itself: it runs `azure-setup.ps1 -Ui`, so the UI and the scripts always behave the same.
 
-On Home, each environment with saved answers shows **✓** when they are complete or **N open** when not (checked offline with `-Validate -NoBuild`). For a complete one the Start action reads **start <env>**: one summary, then you type `start <env>`, and nothing else is asked.
+On Home, each environment with saved answers shows **✓** when they are complete or **N open** when not (checked offline with `-Validate -NoBuild`). The right pane's head says the same as a chip (**✓ COMPLETE**, **N OPEN**, **NOT SET UP**), and **ANSWERS** shows how many are answered as a bar. For a complete one the Start action reads **start <env>**: one summary, then you type `start <env>`, and nothing else is asked.
 
 | Screen | What you see | Keys |
 | --- | --- | --- |
@@ -170,16 +170,20 @@ The screenshots come from a demo project (the example spec, "Contoso Shop") and 
 
 ![LazyBicep finished dry run with open items](images/tui-run-done.png)
 
-**Deploy groups** (`k`) — the demo as a workspace above two repositories: the APIs deploy from `contoso/shop-backend`, the web app from `contoso/shop-clientapps`. On the right the selected group: its repository, folder and workflows, its apps, and each environment's branch and app registration.
+**Deploy groups** (`k`) — the demo as a workspace above two repositories: the APIs deploy from `contoso/shop-backend`, the web app from `contoso/shop-clientapps`. On the right the selected group: its repository, folder and workflows, its apps, and each environment's branch and app registration (**✓ SET UP**, **NEXT START**: made at the environment's next start, **NOT SET UP**).
 
 ![LazyBicep Deploy groups screen with the Backend group selected](images/tui-deploy-groups.png)
 
 ## The VS Code extension
 
-The same work from VS Code:
+The same work from VS Code, in LazySpec's look:
+- the project at a glance in the **Setup** view, and in full on the **project page**: resources, connections, environments, deploy groups and costs;
+- the **catalog** of what you can add;
 - the map and the answers with help, and their problems on their lines;
 - an environment's plan and its start;
-- every run the terminal UI has.
+- every run the terminal UI has, as a page.
+
+It is made for a kit of 0.6.0 or later for the costs and the deploy runs' cards; the rest works with 0.4.0 or later.
 
 Like `lazybicep`, the extension only runs the project's own `infra\azure-setup.ps1` and `infra\generate.ps1`. It runs them as `powershell -NoProfile -ExecutionPolicy Bypass -File`, with your `az` and `gh` sign-in. It stores nothing and never starts anything by itself.
 
@@ -202,14 +206,14 @@ git pull
 Then reload the editor's window (**Developer: Reload Window**). To update, run `git pull` and `.\install-vscode.exe` again. On macOS and Linux, use `./install-vscode.sh`.
 
 Without a clone:
-- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.5.0 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.5.0.vsix`.
+- Every release on GitHub carries the extension as `lazybicep-<version>.vsix`: `gh release download v0.6.0 --repo netmedia/lazybicep --pattern *.vsix`, then `code --install-extension lazybicep-0.6.0.vsix`.
 - In VS Code itself: Extensions → `...` → **Install from VSIX...**.
 
 Then open the project's folder, the one with `infra\`, and trust it when VS Code asks. The extension doesn't run in an untrusted workspace, because it runs the project's scripts.
 
 ### A project without LazyBicep
 
-The LazyBicep icon shows in every folder you open. In a folder without LazyBicep (no `infra\azure-setup.ps1`), its view offers **Add LazyBicep to this project**. The same command is in the Command Palette.
+The LazyBicep icon shows in every folder you open. In a folder without LazyBicep (no `infra\azure-setup.ps1`), its **Setup** view offers **Add LazyBicep to this project**. The same command is in the Command Palette.
 
 ![The LazyBicep view in a folder without LazyBicep: Add LazyBicep to this project](images/vscode-add-kit.png)
 
@@ -235,28 +239,59 @@ When `main.bicep` changes with the new kit, a message offers **Generate**; then 
 
 The screenshots come from the Contoso Shop demo, with fake Azure and GitHub CLIs. Names, numbers and open items are only examples. `cd vscode`, then `npm run screenshots`, makes them again. That opens a real VS Code, offline, and never starts anything.
 
-![VS Code with the LazyBicep view, the map open at a resource and the kit version in the status bar](images/vscode-overview.png)
+![VS Code with the Setup view on the left and the project page at its resources, the Shop API opened](images/vscode-overview.png)
 
 - **Where it starts:** in a folder that has `infra\infra.map.json` or `infra\kit.json`. Elsewhere it offers to add LazyBicep (above).
-- **The LazyBicep icon** in the activity bar opens the **Project** view.
+- **The LazyBicep icon** in the activity bar opens two views: **Setup** and, collapsed under it, **Catalog**.
+- **The project page** opens in the editor: **Open the project** in the Setup view, a layer of the map, or **LazyBicep: Open the project** in the Command Palette.
+- **Runs** open as pages in the editor too: their questions, their steps, what happens.
 - **The status bar** shows `LazyBicep <kit version>` and the open problems: ⊗ 3 means three errors, ✓ means none. Click it to validate.
-- **The view's title** has these buttons:
-  - **Validate** (✓✓);
-  - **Generate** (⚙);
-  - **Refresh** (↻);
-  - **Stop**, a red square, only while a run goes.
-- **The view's `...` menu** has **Add resource** and **New project**.
+- **The colours** are Netmedia's, as in LazySpec: red buttons, links and selection, green bars, amber for what is open. A high-contrast theme keeps its own.
 
-### The Project view
+### The Setup view
+
+The project at a glance, from top to bottom:
 
 | Part | What it shows | What you can do |
 | --- | --- | --- |
-| **Environments** | Each environment that has answers in `infra\environments\`: **complete** (✓), or **N open** (⚠) with how many answers are still missing | Hover for two buttons: **Show plan** and **Prepare answers**. Right-click for the runs (below) |
-| **Resources** | Every resource of the map: its key and its catalog kind. Expand one to see what it connects to (→ out, ← in) | Click to open the map at that resource. Right-click for **Remove resource from the map** |
-| **Deploy groups** | Each deploy group with its repository, and its apps; **none: one repository** when every app deploys from this one | On the section: **New deploy group**. On a group: **Deploy this group to an environment** (🚀), **Edit**, **Remove**. On an app: **Move** to another group |
-| **Catalog** | The kinds you can add (the kit's and the project's own) | **+** on a kind adds a resource of that kind |
+| **The project** | Its name, how many environments are complete or open, the map's file and the kit's version | **Open the project**; **Validate** (✓), **Generate** (⚙) and **Refresh** (↻) as icons |
+| **The counts** | How many environments are set up, as a bar; the resources, the apps and the repositories | — |
+| **Environments** | Every environment of `naming.json`: **complete** (✓), **N answers open** (⚠) or **not set up** (○) | Click one to choose it (the project page follows). Hover for its actions: **Set up** (+) when it has no answers; **Prepare answers** (✎) and **Show plan** (👁) when answers are open; **Show plan**, **Start** (▷) and **Deploy** (🚀) when it is complete |
+| **The map** | The resources by layer (Apps, Hosting, Data and messaging, Identity and secrets, Monitoring) with their count | Click a layer: the project page at it. **Add resource** |
+| **Deploy groups** | Each group with its repository and apps; one repository when every app deploys from this one | **Deploy** (🚀) a group to the chosen environment; **New deploy group** (+) |
+| **The banner** | LazyBicep's version, by Netmedia; netmedia.agency and **help and keys** (`infra\LAZYBICEP.md`) | — |
 
-The view follows the files: the resources and the catalog when the map or the catalog changes, the environments' state after each validation (on save), and everything on **Refresh** and after a run.
+The view's title has **Open the project**, **Refresh** and, only while a run goes, **Stop** (a red square). Its `...` menu has **Add resource**, **New project**, **New deploy group**, **Deploy the apps to an environment**, **Update the kit** and **Help**. Without the kit the view offers **Add LazyBicep to this project**; without a map, **New project**.
+
+The views follow the files: the map, the answers and the catalog when they change, the environments' state after each validation (on save), and everything on **Refresh** and after a run.
+
+### The project page
+
+The whole project in the editor, in tabs. Each tab has its own toolbar.
+
+| Tab | What it shows | Its toolbar |
+| --- | --- | --- |
+| **Resources** | Every resource by layer, with its name in the environment chosen on the right (`names in`). Click one to open it: runtime and health check, identity, size, what it uses and what uses it, its deploy workflow. **Source** opens the map at it | Add resource, Generate, Validate, Remove resource; the environment for the names; the map (`<>`) |
+| **Connections** | Every connection of the map: from, what, to, its kind and roles. A key opens the map at it | Add resource; the map |
+| **Environments** | Each environment as a card: its state, the answers as a bar (how many of the file's are answered), the subscription and region, the resource group, the budget and the repository; the open answers with **Prepare answers** and **Show problems**; **Deploy**, **Plan**, **Dry run**, **Start** and **Answers** (opens its file). One not set up has **Set up** | Check all (Validate), Refresh |
+| **Deploy groups** | Each group: its repository and folder, its `deploy-<group>.yml`, the group it deploys after, its apps, and per environment its branch and its app registration (**✓ SET UP**, **NEXT START**, **NOT SET UP**). One repository: every app, and **New deploy group** | New deploy group, Move an app, Deploy all; the environment it deploys to |
+| **Costs** | Each environment's estimate against its budget (within, near or over), and every resource's size and price side by side | Prices again; where the prices come from |
+
+![The Environments tab: test with 3 answers open, the others not set up](images/vscode-environments.png)
+
+![The Deploy groups tab: one repository, every app deploys from it](images/vscode-groups.png)
+
+The costs come from `azure-setup.ps1 -Cost -Json`: the setup's own estimate, from each environment's saved answers (sizes, region), with prices from prices.azure.com, or the kit's list prices when it isn't reachable. Nothing in Azure is read. A dry run shows the same estimate before a start.
+
+![The Costs tab: test's estimate and the budget question, the resources with their sizes](images/vscode-costs.png)
+
+### The catalog
+
+The **Catalog** view lists every kind you can add: the kit's and the project's own, by layer. Type to filter, or show only the kinds the map has (**In the map**). A kind the map has shows how many; **+** adds one. Kinds that are never added alone are grey, with where they come from (an identity with each app, a Flex Consumption plan with a function app, the app registration with the setup). Click a kind for its card: what it is, what it needs, what Add resource asks, which resources of the map are of it, **Add to the map** and **Bicep** (its template).
+
+![The catalog under the Setup view, the SQL database's card open](images/vscode-catalog.png)
+
+The catalog starts collapsed under the Setup view. To keep it on the right, drag its title to the secondary side bar once; VS Code remembers where it is.
 
 ### The map and the answers in the editor
 
@@ -278,40 +313,43 @@ If the kit stops on a file it can't read, for example an answers file with broke
 
 ### The commands
 
-Every command is in the Command Palette (`Ctrl+Shift+P`, type `LazyBicep`). The view's buttons and menus run the same commands. A command that needs an environment asks for one when you start it from the palette.
+Every command is in the Command Palette (`Ctrl+Shift+P`, type `LazyBicep`). The views' and the project page's buttons run the same commands. A command that needs an environment asks for one when you start it from the palette.
 
 ![The LazyBicep commands in the Command Palette](images/vscode-commands.png)
 
-| Command | In the view | Runs | Changes |
+| Command | Where | Runs | Changes |
 | --- | --- | --- | --- |
-| Validate | title ✓✓, status bar | `-Validate -All -Json` (full check, with Bicep build) | nothing |
-| Generate main.bicep and the workflows | title ⚙ | `generate.ps1` | `main.bicep`, `.github\workflows` |
-| Prepare answers of an environment | environment: ✎, menu | `-Answers -Environment <env>`: writes the answers from the defaults and lists what is still open (no questions, no Azure call) | `infra\environments\<env>.json` |
-| Show the plan of an environment | environment: ▤, menu | `-SummaryOnly -Environment <env> -Json` | nothing (reads Azure and GitHub) |
-| Dry run | environment menu | `-Ui -DryRun -Environment <env>` | nothing (asks, shows, saves nothing) |
-| Check (saved answers, no questions) | environment menu | `-Ui -Check -Environment <env>` | nothing |
-| Start (each change asked) | environment menu | `-Ui -Start -Interactive -Environment <env>` | Azure and GitHub, each change confirmed |
-| Start, with the Static Web Apps' deployment tokens set again | environment menu | the same Start with `-RefreshToken` (lazybicep's `t`) | as Start, and the tokens in GitHub set again |
-| Remove all of an environment | environment menu | `-Ui -Remove -Environment <env>` | deletes the environment, after typed confirmations |
-| Add resource | title `...`, catalog kind **+** | `-Ui -AddResource [-Kind <kind>]` | the map, then generates |
-| Remove resource from the map | resource menu | `-Ui -RemoveResource -Key <key>` | the map, then generates |
-| New project | title `...`, the view without a map | `-Ui -Init`: ask, from the solution, from Azure, from a Bicep template or a spec | creates the map |
-| Deploy the apps to an environment | environment menu, title `...`, Deploy groups menu | `-Ui -Deploy -Environment <env>` | nothing in Azure itself: starts the deploy workflows on GitHub (your `gh` sign-in), after the confirmation |
-| Deploy this group to an environment | deploy group: 🚀, menu | `-Ui -Deploy -Environment <env> -Group <key>` | as Deploy, that group only |
-| New deploy group | Deploy groups: its button, menu; title `...` | `-Ui -NewGroup`: the repository's folder, key, name and apps asked | the map, then generates |
-| Edit deploy group | deploy group menu | `-Ui -EditGroup -Group <key>`: name, folder, repository | the map, then generates |
-| Move an app to another deploy group | app in a group: ⇄, menu | `-Ui -MoveApp -Key <app> -Group <key>` | the map, then generates (the workflow moves) |
-| Remove deploy group | deploy group menu | `-Ui -RemoveGroup -Group <key>`: where its apps go asked | the map, then generates; its answers per environment |
-| Refresh | title ↻ | reads the files again | nothing |
-| Add LazyBicep to this project | the view in a folder without LazyBicep | the extension's `initintoproject.ps1 <folder>\infra` | the kit into `infra\`, `lazybicep.exe` into the folder |
-| Update the kit (infra/) to the extension's | title `...`; offered when the project's kit is older | the extension's `initintoproject.ps1 <folder>\infra -Update` | the kit's files in `infra\` (the project's stay) |
-| Stop the run | title ■, status bar | stops the run that goes (asks first) | — |
+| Open the project | Setup: the button, a layer, the title | the project page | nothing |
+| Validate | Setup ✓, project page, status bar | `-Validate -All -Json` (full check, with Bicep build) | nothing |
+| Generate main.bicep and the workflows | Setup ⚙, Resources | `generate.ps1` | `main.bicep`, `.github\workflows` |
+| Prepare answers of an environment | environment ✎ or +, Environments | `-Answers -Environment <env>`: writes the answers from the defaults and lists what is still open (no questions, no Azure call) | `infra\environments\<env>.json` |
+| Open the answers of an environment | Environments: **Answers** | opens `infra\environments\<env>.json` | nothing |
+| Show the plan of an environment | environment 👁, Environments: **Plan** | `-SummaryOnly -Environment <env> -Json` | nothing (reads Azure and GitHub) |
+| Dry run | Environments | `-Ui -DryRun -Environment <env>` | nothing (asks, shows, saves nothing) |
+| Check (saved answers, no questions) | Command Palette | `-Ui -Check -Environment <env>` | nothing |
+| Start (each change asked) | environment ▷, Environments | `-Ui -Start -Interactive -Environment <env>` | Azure and GitHub, each change confirmed |
+| Start, with the Static Web Apps' deployment tokens set again | Command Palette | the same Start with `-RefreshToken` (lazybicep's `t`) | as Start, and the tokens in GitHub set again |
+| Remove all of an environment | Command Palette | `-Ui -Remove -Environment <env>` | deletes the environment, after typed confirmations |
+| Add resource | Setup, Resources, Catalog **+** and **Add to the map** | `-Ui -AddResource [-Kind <kind>]` | the map, then generates |
+| Remove resource from the map | Resources | `-Ui -RemoveResource -Key <key>` | the map, then generates |
+| New project | Setup `...`, the Setup view without a map | `-Ui -Init`: ask, from the solution, from Azure, from a Bicep template or a spec | creates the map |
+| Deploy the apps to an environment | environment 🚀, Environments, Deploy groups, Setup `...` | `-Ui -Deploy -Environment <env>` | nothing in Azure itself: starts the deploy workflows on GitHub (your `gh` sign-in), after the confirmation |
+| Deploy this group to an environment | a group's 🚀 (Setup), **Deploy to <env>** (Deploy groups) | `-Ui -Deploy -Environment <env> -Group <key>` | as Deploy, that group only |
+| New deploy group | Setup +, Deploy groups, Setup `...` | `-Ui -NewGroup`: the repository's folder, key, name and apps asked | the map, then generates |
+| Edit deploy group | Deploy groups ✎ | `-Ui -EditGroup -Group <key>`: name, folder, repository | the map, then generates |
+| Move an app to another deploy group | Deploy groups: **Move an app** | `-Ui -MoveApp [-Key <app> -Group <key>]` | the map, then generates (the workflow moves) |
+| Remove deploy group | Deploy groups 🗑 | `-Ui -RemoveGroup -Group <key>`: where its apps go asked | the map, then generates; its answers per environment |
+| Refresh | Setup ↻, Environments | reads the files again (the prices too, next time) | nothing |
+| Add LazyBicep to this project | the Setup view in a folder without LazyBicep | the extension's `initintoproject.ps1 <folder>\infra` | the kit into `infra\`, `lazybicep.exe` into the folder |
+| Update the kit (infra/) to the extension's | Setup `...`; offered when the project's kit is older | the extension's `initintoproject.ps1 <folder>\infra -Update` | the kit's files in `infra\` (the project's stay) |
+| Help | Setup `...`, the banner's **help and keys** | opens `infra\LAZYBICEP.md` | nothing |
+| Stop the run | Setup ■, the run page's **Cancel** or **Stop**, status bar | stops the run that goes (asks first) | — |
 
 Every run saves the open, changed files first, because the kit reads them from disk.
 
 ### An environment: the plan and the start
 
-**Show plan** (▤ on an environment) reads the plan with `-SummaryOnly` and shows it in a page. The page has:
+**Show plan** (👁 on an environment, **Plan** on its card) reads the plan with `-SummaryOnly` and shows it in a page. The page has:
 - the GitHub environment and the plan's hash;
 - the counts: created, changed, deleted or replaced, and irreversible;
 - what will happen, step by step, with the destructive part in red;
@@ -337,39 +375,38 @@ The extension then runs `-Start -Environment <env> -Confirm <typed> -PlanHash <h
 
 ### The runs of the terminal UI
 
-Right-click an environment for its runs. They are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`), so both behave the same.
+The runs (dry run, start, add resource, deploy...) are the same `azure-setup.ps1 -Ui` runs as in lazybicep (`infra\UI-PROTOCOL.md`), so both behave the same. Each opens as a page in the editor:
+- on the left, the **steps** (the setup's parts, the current one turning) and the **answers** given;
+- in the middle, the **question** asked now, as a card;
+- on the right, **what happens**: the log's last lines. **Show the output** opens all of it (the *LazyBicep runs* output).
 
-![The right-click menu of an environment: Dry run, Check, Start, Start with the deployment tokens set again, Show plan, Deploy, Prepare answers, Remove all](images/vscode-environment-menu.png)
+![An Add resource question on the run page: which apps use the new storage account](images/vscode-question.png)
+
+**The questions:**
+- a choice lists its options, the default chosen; ↑↓ moves, `Enter` or **Next** takes it, a double click too;
+- yes/no is a choice; for a destructive change, **No** comes first and is chosen, and the card is marked red;
+- several choices have boxes, the defaults ticked (`Space` ticks);
+- text goes in a box, the default shown under it (empty keeps it).
+
+Typed confirmations (`delete prod`, a resource's name) are always typed, never filled in. **Back** goes to the previous question, until the first change; the earlier answer is offered again.
 
 **Start, with the Static Web Apps' deployment tokens set again** is the same Start with `-RefreshToken`, lazybicep's `t`. Use it after you reset a Static Web App's deployment token in the portal, when its deploy workflow fails with a token error. A map without a Static Web App gets a message instead.
 
-**The questions** come as VS Code inputs at the top of the window:
-- a choice is a pick, with the default chosen;
-- yes/no is a pick; for a destructive change, **No** comes first and is chosen;
-- several choices are a multi-pick, with the defaults ticked;
-- text goes in an input box, with the default shown (`Enter` keeps it).
+**A deploy** shows each workflow run it starts as a card: its repository, the branch and its last commit, the apps, and its state: waiting, **AFTER <group>** (it waits for that group), **RUNNING** with its time and a link to the Actions run, **✓ DEPLOYED**, **FAILED**, **SKIPPED** (a run it waits for failed) or **NO BRANCH**.
 
-Typed confirmations (`delete prod`, a resource's name) are always typed, never filled in. The **←** arrow goes back to the previous question, until the first change. The earlier answer is offered again.
+**While it runs**, the status bar shows **Stop: <run>**, and DNS records you must add come in a page of their own.
 
-![An Add resource question as a multi-pick: which apps use the new storage account](images/vscode-question.png)
+**Stop** asks first, then stops the setup and what it started (`az`, `gh`). It is the run page's **Cancel** (or **Stop**, or `Esc`), the Setup view's title and the status bar; closing the page while a question is open asks the same. What was done already stays: a dry run shows the state, and a start run again finishes it.
 
-**While it runs:**
-- the log goes to the *LazyBicep runs* output (lazybicep's log);
-- the current step shows as a notification with progress;
-- the status bar shows **Stop: <run>**;
-- DNS records you must add come in a page.
+**The end** shows on the page: done, done with N open (listed), the answers incomplete (exit 3), cancelled, or an error. A closed page gets a message instead.
 
-**Stop** asks first, then stops the setup and what it started (`az`, `gh`). It is in the status bar and the view's title, and closing a question or **Cancel** on the notification does the same. What was done already stays: a dry run shows the state, and a start run again finishes it.
-
-**The end** is a message: done, done with N open (the log lists them), the answers incomplete (exit 3), or an error. **Show the log** opens the output.
-
-![A finished dry run of test: the summary in the output and the message with its open items](images/vscode-dry-run.png)
+![A finished dry run of test: its steps, the open items and what happened](images/vscode-dry-run.png)
 
 **Start (each change asked)** passes `-Interactive`, so every question and every change is asked, even when the saved answers are complete. That is the console's Start. The start with one typed confirmation is the plan page's.
 
 **One run at a time.** A start, a run, Generate and Prepare answers share one lock. A second one is refused with "... is running; wait for it to end". A plan page opened during a run waits for it to end, then reads its plan.
 
-**New project.** In a folder with `infra\` but no map, the view offers **New project**, the same as `n` in lazybicep. It sets the map up from an analysis of the solution, from Azure, from a Bicep template or from a spec, or one resource at a time from the catalog. Nothing in Azure changes until a start.
+**New project.** In a folder with `infra\` but no map, the Setup view offers **New project**, the same as `n` in lazybicep. It sets the map up from an analysis of the solution, from Azure, from a Bicep template or from a spec, or one resource at a time from the catalog. Nothing in Azure changes until a start.
 
 ### Settings
 
@@ -701,7 +738,7 @@ A solution split into repositories (`shop-backend`: the APIs, the functions, the
 
 - **UI:** `k` → `n` for each repository: pick its folder (the workspace's repositories not in a group yet), a key and a name, then tick its apps. The first group of a project without groups also makes one for the apps it doesn't take, in the project folder's own repository.
 - **Script:** `.\infra\azure-setup.ps1 -NewGroup [-Group <key>] [-GroupName <name>] [-GroupFolder <folder>] [-GroupApps a,b]`; `-EditGroup -Group <key>`, `-MoveApp -Key <app> -Group <key>`, `-RemoveGroup -Group <key> [-MoveTo <key>]`.
-- **VS Code:** the Project view's **Deploy groups**.
+- **VS Code:** the project page's **Deploy groups** tab.
 
 What changes:
 
@@ -719,14 +756,14 @@ The deploy workflows run by themselves on a push to an environment's branch ([sc
 
 - **UI:** Home → `e` (the selected environment), or `k` → `d` (one group) / `a` (all).
 - **Script:** `.\infra\azure-setup.ps1 -Deploy -Environment test [-Group <key> | -Key <app>] [-DryRun]`.
-- **VS Code:** **Deploy the apps to an environment** (environment menu), **Deploy this group** (a deploy group's 🚀).
+- **VS Code:** **Deploy** (an environment's 🚀, or its card on the project page), **Deploy to <env>** on a group (the Deploy groups tab, or a group's 🚀 in the Setup view). The run page shows each workflow run with its state.
 
 It shows each repository's branch and last commit first, then asks: `Deploy to test?`, production by typing `deploy production`. The groups run in order: a group whose apps use another group's apps (the front end calls the API) goes after it, the others at the same time. Without deploy groups each app's own workflow runs, the apps that migrate a database first. A failed run stops the runs after it; what already deployed stays. Exit 0 when everything deployed, 1 when something didn't (the log names it with the command for its run), 4 when not confirmed.
 
 ### 17. Other options
 
 - `-Currency USD` (or GBP…) — cost estimate currency; EUR by default.
-- `-RefreshToken` (UI: `t`; VS Code: the environment menu's **Start, with the Static Web Apps' deployment tokens set again**) — re-set the Static Web App deployment token in GitHub.
+- `-RefreshToken` (UI: `t`; VS Code: **Start, with the Static Web Apps' deployment tokens set again** in the Command Palette) — re-set the Static Web App deployment token in GitHub.
 - Automation/tests of the UI: `lazybicep.ps1 -Keys "d,wait:ask,Enter,snap" -Frames out.txt`.
 
 ## Troubleshooting and FAQ
@@ -738,7 +775,7 @@ It shows each repository's branch and last commit first, then asks: `Deploy to t
 | UI shows garbled boxes/colours | Use Windows Terminal |
 | Wrong subscription or tenant | `az login --tenant <tenant>`, then `az account set --subscription <id>` |
 | GitHub step fails (environment, variables, secrets) | `gh auth login` with an account that is admin of the repo |
-| Static Web App deploy fails with a token error | Run Start with `-RefreshToken` (UI: `t`; VS Code: the environment menu), e.g. after resetting the token in the portal |
+| Static Web App deploy fails with a token error | Run Start with `-RefreshToken` (UI: `t`; VS Code: the Command Palette), e.g. after resetting the token in the portal |
 | SQL "Database access" step can't connect | Allow it to add your IP to the firewall when asked; your account must be the SQL Entra admin you chose |
 | Runtime warning about end of support | Pick a newer runtime when asked; old ones Azure no longer offers (e.g. net8.0) are replaced by the closest newer one |
 | A container app still shows the placeholder page | It has no image of its own yet: commit and push its workflow, then run a Start (step First image), or run the workflow with `push-only` and Start again |
@@ -758,7 +795,7 @@ It shows each repository's branch and last commit first, then asks: `Deploy to t
 | The VS Code extension shows nothing | Open the folder that has `infra\` and trust it; check the *LazyBicep* output |
 | A run stops: "the project's kit ... speaks -Ui protocol ..." | The kit is newer than the extension: install the `.vsix` of the kit's version |
 | The LazyBicep icon is in every folder | It offers to add LazyBicep there; right-click the icon → **Hide** for a folder that doesn't need it |
-| VS Code says the project's kit is older than the extension's | **Update the kit** (the view's `...`), then Generate if it says `main.bicep` changes |
+| VS Code says the project's kit is older than the extension's | **Update the kit** (the Setup view's `...`), then Generate if it says `main.bicep` changes |
 | Need more detail on a script | `-Help` on any script, `?` in the UI, `infra/LAZYBICEP.md` |
 
 ## Cheat sheet

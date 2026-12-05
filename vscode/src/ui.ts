@@ -55,25 +55,28 @@ export function icon(name: string, cls = ''): string {
 /** The styles every page starts with. */
 export const BASE_CSS = `
 * { box-sizing: border-box; }
-/* Netmedia's colours (the contributed lazybicep.* colours, so a theme can change them); high contrast keeps the
-   theme's own. Buttons and bars: VS Code's. */
-body { --nm-accent: var(--vscode-lazybicep-accent, #db363f); --nm-green: var(--vscode-lazybicep-green, #3e9c6a); --nm-amber: var(--vscode-lazybicep-amber, #c98a1c);
-  --nm-ink: var(--vscode-lazybicep-ink, #6b6b6b); --nm-blue: var(--vscode-button-background, #005fb8); --nm-soft: var(--vscode-list-inactiveSelectionBackground, rgba(0,95,184,.08)); }
-body.vscode-high-contrast, body.vscode-high-contrast-light { --nm-accent: var(--vscode-textLink-foreground); --nm-green: var(--vscode-testing-iconPassed); --nm-amber: var(--vscode-editorWarning-foreground);
-  --nm-ink: var(--vscode-foreground); --nm-soft: transparent; }
+/* Netmedia's colours, as LazySpec has them (netmedia.io): its red, green and amber, in the shade for a light or a
+   dark theme; buttons and links red, bars green. High contrast keeps the theme's own. */
+body { --nm-accent: #db363f; --nm-accent-text: #c92030; --nm-soft: rgba(219, 54, 63, .07); --nm-green: #3e9c6a; --nm-amber: #c98a1c; --nm-ink: #6b6b6b;
+  --nm-btn: #db363f; --nm-btn-hover: #c92030; --nm-btn-fg: #fff; }
+body.vscode-dark { --nm-accent: #ff747c; --nm-accent-text: #ff8a91; --nm-soft: rgba(255, 116, 124, .09); --nm-green: #5cbf8a; --nm-amber: #e0a63e; --nm-ink: #a9adb4;
+  --nm-btn: #db363f; --nm-btn-hover: #e73942; }
+body.vscode-high-contrast, body.vscode-high-contrast-light { --nm-accent: var(--vscode-textLink-foreground); --nm-accent-text: var(--vscode-textLink-foreground); --nm-soft: transparent;
+  --nm-green: var(--vscode-testing-iconPassed); --nm-amber: var(--vscode-editorWarning-foreground); --nm-ink: var(--vscode-foreground);
+  --nm-btn: var(--vscode-button-background); --nm-btn-hover: var(--vscode-button-hoverBackground); --nm-btn-fg: var(--vscode-button-foreground); }
 body { margin: 0; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); }
 .ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -3px; }
-a { color: var(--vscode-textLink-foreground); text-decoration: none; cursor: pointer; }
-a:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-foreground)); text-decoration: underline; }
+a { color: var(--nm-accent-text); text-decoration: none; cursor: pointer; }
+a:hover { color: var(--nm-accent-text); text-decoration: underline; }
 .muted { color: var(--vscode-descriptionForeground); }
 .mono { font-family: var(--vscode-editor-font-family); font-size: .95em; }
 .grow { flex: 1; min-width: 0; }
 .nowrap { white-space: nowrap; }
 
-/* Buttons: VS Code's. */
+/* Buttons: Netmedia red (secondary: VS Code's). */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 26px; padding: 2px 12px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px;
-  font: inherit; line-height: 18px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); white-space: nowrap; }
-.btn:hover { background: var(--vscode-button-hoverBackground); }
+  font: inherit; line-height: 18px; cursor: pointer; background: var(--nm-btn); color: var(--nm-btn-fg); white-space: nowrap; }
+.btn:hover { background: var(--nm-btn-hover); }
 .btn.secondary { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
 .btn.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
 .btn.danger { background: var(--vscode-inputValidation-errorBorder, #be1100); color: #fff; }
@@ -95,19 +98,20 @@ a:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-f
 .icons { display: inline-flex; gap: 1px; align-items: center; }
 
 /* Hues: a section, a count or an icon takes one with h-<hue>; tint colours an icon or text in it. */
-.h-accent { --hue: var(--nm-accent); } .h-green { --hue: var(--nm-green); } .h-amber { --hue: var(--nm-amber); } .h-ink { --hue: var(--nm-ink); } .h-blue { --hue: var(--nm-blue); }
+.h-accent { --hue: var(--nm-accent); } .h-green { --hue: var(--nm-green); } .h-amber { --hue: var(--nm-amber); } .h-ink { --hue: var(--nm-ink); }
 .tint { color: var(--hue); }
 .ok { color: var(--nm-green); } .warn { color: var(--nm-amber); } .off { color: var(--vscode-disabledForeground); } .err { color: var(--vscode-errorForeground); }
-.blue { color: var(--vscode-textLink-foreground); }
+.blue { color: var(--nm-accent-text); }
 
 /* Section headers and list rows: the side bar's. */
 .section { margin-top: 14px; }
 .section-title { display: flex; align-items: baseline; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em;
   color: var(--vscode-sideBarSectionHeader-foreground, var(--vscode-foreground)); margin: 0 0 4px; }
+.section-title::before { content: ''; width: 3px; height: 11px; border-radius: 2px; background: var(--hue, var(--nm-accent)); flex: none; align-self: center; }
 .section-title .count { font-weight: 400; color: var(--vscode-descriptionForeground); text-transform: none; letter-spacing: 0; }
 .row { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 1px 6px; margin: 0 -6px; border-radius: 2px; color: inherit; cursor: pointer; }
 .row:hover { background: var(--vscode-list-hoverBackground); text-decoration: none; color: inherit; }
-.row.sel { background: var(--vscode-list-inactiveSelectionBackground); outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.row.sel { background: var(--nm-soft); box-shadow: inset 2px 0 0 var(--nm-accent); }
 .row .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .n { color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: .92em; }
 .row .d { color: var(--vscode-descriptionForeground); font-size: .92em; }
@@ -115,15 +119,15 @@ a:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-f
 .row.static { cursor: default; } .row.static:hover { background: none; }
 .row .icons { visibility: hidden; } .row:hover .icons, .row.sel .icons, .row:focus-within .icons { visibility: visible; }
 
-/* Progress: VS Code's progress colour, thin. */
+/* Progress: Netmedia green, thin. */
 .meter { height: 4px; border-radius: 2px; background: var(--vscode-scrollbarSlider-background); overflow: hidden; }
-.meter > i { display: block; height: 100%; background: var(--vscode-progressBar-background, var(--nm-blue)); border-radius: 2px; }
+.meter > i { display: block; height: 100%; background: var(--nm-green); border-radius: 2px; }
 .meter.amber > i { background: var(--nm-amber); }
 .bar { display: flex; justify-content: space-between; gap: 8px; font-size: .92em; color: var(--vscode-descriptionForeground); margin-bottom: 3px; }
 
 /* Counts. */
-.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
-.stat { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); border-radius: 3px; padding: 5px 9px; min-width: 0; background: var(--vscode-editor-background); }
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.stat { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); border-left: 3px solid var(--hue, var(--nm-accent)); border-radius: 4px; padding: 5px 6px 5px 8px; min-width: 0; background: var(--vscode-editor-background); }
 .stat b { display: block; font-size: 1.3em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3; }
 .stat span { display: block; color: var(--vscode-descriptionForeground); font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -138,13 +142,13 @@ a:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-f
 .dots { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .92em; color: var(--vscode-descriptionForeground); }
 .pill { display: inline-flex; align-items: center; gap: 5px; font-size: .92em; color: var(--vscode-descriptionForeground); white-space: nowrap; }
 .pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
-.pill.done::before { background: var(--nm-green); } .pill.open::before { background: var(--nm-amber); } .pill.blue::before { background: var(--nm-blue); }
+.pill.done::before { background: var(--nm-green); } .pill.open::before { background: var(--nm-amber); } .pill.blue::before { background: var(--nm-accent); }
 .pill.none::before { background: transparent; border: 1px solid var(--vscode-descriptionForeground); }
 .chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 2px; line-height: 18px; white-space: nowrap; letter-spacing: .02em; }
 .chip.ok { background: color-mix(in srgb, var(--nm-green) 18%, transparent); color: var(--nm-green); }
 .chip.warn { background: color-mix(in srgb, var(--nm-amber) 20%, transparent); color: var(--nm-amber); }
 .chip.off { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); opacity: .75; }
-.chip.run { background: color-mix(in srgb, var(--nm-blue) 18%, transparent); color: var(--vscode-textLink-foreground); }
+.chip.run { background: color-mix(in srgb, var(--nm-accent) 14%, transparent); color: var(--nm-accent-text); }
 .chip.bad { background: color-mix(in srgb, var(--vscode-errorForeground) 18%, transparent); color: var(--vscode-errorForeground); }
 .count-badge { font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
 .spin { width: 10px; height: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: nm-spin .8s linear infinite; vertical-align: -1px; }
@@ -153,8 +157,8 @@ a:hover { color: var(--vscode-textLink-activeForeground, var(--vscode-textLink-f
 .card { border: 1px solid var(--vscode-panel-border, var(--vscode-widget-border)); border-radius: 3px; background: var(--vscode-editor-background); margin: 8px 0; }
 .card > .top { display: flex; align-items: center; gap: 10px; padding: 7px 12px; min-height: 36px; }
 .card > .top .k { font-weight: 600; } .card > .top .t { color: var(--vscode-descriptionForeground); }
-.card.sel { border-left: 2px solid var(--vscode-focusBorder); }
-.card.sel > .top { background: var(--vscode-list-inactiveSelectionBackground); }
+.card.sel { border-left: 3px solid var(--nm-accent); }
+.card.sel > .top { background: var(--nm-soft); }
 .card > .body { padding: 8px 14px 12px 38px; display: flex; gap: 30px; flex-wrap: wrap; }
 .card > .body > .col { flex: 1; min-width: 240px; }
 .card a.top { color: inherit; } .card a.top:hover { text-decoration: none; background: var(--vscode-list-hoverBackground); }

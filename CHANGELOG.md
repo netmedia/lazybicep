@@ -4,10 +4,13 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
-## Unreleased (0.6.0: the LazySpec look)
+## 0.6.0 (2026-12-05; the LazySpec look)
 
-The plan: [docs/plans/vscode-look.md](docs/plans/vscode-look.md). Steps 1 to 6 are in; the release (screenshots,
-the guide, the versions) follows.
+The plan: [docs/plans/vscode-look.md](docs/plans/vscode-look.md). The developer guide's VS Code chapter is
+rewritten for it, with new screenshots.
+
+- **Netmedia's colours, as in LazySpec:** red buttons, links, selection and section marks, green bars, amber for
+  what is open, in the shade for a light or a dark theme (a high-contrast theme keeps its own).
 
 - **VS Code, the setup view** in place of the Project tree: the project with its state, the environments (each
   with its actions), the map by layer, the deploy groups, Netmedia's banner. Without the kit or a map it offers
@@ -16,8 +19,8 @@ the guide, the versions) follows.
   Connections, Environments (the answers as a bar, the open ones, Deploy, Plan, Dry run, Start), Deploy groups (each
   group's repository, the group it waits for, its environments) and Costs (each environment's estimate against its
   budget, the resources side by side).
-- **VS Code, the catalog** as its own view: every kind by layer, a filter, All / In the map, a kind's card with
-  what it needs and asks, Add to the map. It can be dragged to the secondary side bar.
+- **VS Code, the catalog** as its own view, collapsed under the setup view: every kind by layer, a filter, All / In
+  the map, a kind's card with what it needs and asks, Add to the map. It can be dragged to the secondary side bar.
 - **VS Code, runs as pages:** a run's questions as cards on a page of their own (Next, Back, Cancel), its steps
   and answers, what happens; a deploy shows each workflow run with its branch, commit, state and Actions link.
   The plan and DNS pages have the same look.

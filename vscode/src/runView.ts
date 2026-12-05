@@ -37,7 +37,7 @@ body { padding: 0 40px 40px; }
 .cols { display: grid; grid-template-columns: 220px minmax(320px, 560px) minmax(220px, 1fr); gap: 32px; padding-top: 18px; align-items: start; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } }
 .step { display: flex; align-items: center; gap: 8px; line-height: 26px; } .step .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.step.done .ico { color: var(--nm-green); } .step.now { color: var(--vscode-textLink-foreground); } .step.bad .ico { color: var(--vscode-errorForeground); }
+.step.done .ico { color: var(--nm-green); } .step.now { color: var(--nm-accent-text); } .step.bad .ico { color: var(--vscode-errorForeground); }
 .answer { display: flex; gap: 10px; line-height: 22px; font-size: .95em; } .answer .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-descriptionForeground); }
 .answer .a { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qcard { border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); padding: 14px 18px 16px; }
@@ -46,10 +46,10 @@ body { padding: 0 40px 40px; }
 .qcard .qp { color: var(--vscode-descriptionForeground); margin-bottom: 10px; }
 .opt { display: flex; align-items: center; gap: 10px; border: 1px solid var(--vscode-panel-border); border-radius: 2px; padding: 7px 12px; margin: 6px 0; cursor: pointer; }
 .opt:hover { background: var(--vscode-list-hoverBackground); }
-.opt.sel { border-color: var(--vscode-focusBorder); background: var(--vscode-list-inactiveSelectionBackground); }
+.opt.sel { border-color: var(--nm-accent); background: var(--nm-soft); }
 .opt:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .opt .radio { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--vscode-descriptionForeground); flex: none; }
-.opt.sel .radio { border: 4px solid var(--vscode-textLink-foreground); }
+.opt.sel .radio { border: 4px solid var(--nm-accent); }
 .opt input { margin: 0; }
 .opt .l { color: var(--vscode-descriptionForeground); }
 input.text { width: 100%; font: inherit; padding: 5px 8px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vscode-input-background); color: var(--vscode-input-foreground); border-radius: 2px; }
@@ -57,9 +57,9 @@ input.text:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset:
 .hint { font-size: .92em; color: var(--vscode-descriptionForeground); margin-top: 4px; }
 .qcard .actions { margin-top: 14px; } .qcard .actions .grow { flex: 1; }
 .dcard { border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); padding: 10px 14px; margin-bottom: 10px; line-height: 1.7; }
-.dcard.now { border-left: 2px solid var(--vscode-focusBorder); }
+.dcard.now { border-left: 3px solid var(--nm-accent); }
 .dcard .top { display: flex; align-items: center; gap: 10px; } .dcard .top b { font-weight: 600; } .dcard .top .grow { flex: 1; }
-.dcard .ico { color: var(--vscode-textLink-foreground); }
+.dcard .ico { color: var(--nm-accent-text); }
 .end { border: 1px solid var(--vscode-panel-border); border-radius: 3px; padding: 12px 16px; background: var(--vscode-editor-background); margin-bottom: 10px; }
 .end .head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 1.05em; }
 .end.ok .head .ico { color: var(--nm-green); } .end.warn .head .ico { color: var(--nm-amber); } .end.bad .head .ico { color: var(--vscode-errorForeground); } .end.off .head .ico { color: var(--vscode-descriptionForeground); }
@@ -166,7 +166,8 @@ export function renderSteps(steps: RunStep[], answered: Answered[], running: boo
 // The question asked now, as a card: the options to pick (one, or several), yes or no, or a line to type.
 export function renderAsk(a: Ask, n: number): string {
   const kind = a.kind === 'menu' ? 'select' : a.kind;
-  const sub = a.prompt && a.prompt !== a.question ? `<div class="qp">${esc(a.prompt)}</div>` : '';
+  // The prompt only when it says more than the question (not the question again with its default).
+  const sub = a.prompt && !a.prompt.startsWith(a.question) ? `<div class="qp">${esc(a.prompt)}</div>` : '';
   let h = `<div class="qcard${a.danger ? ' danger' : ''}" data-kind="${kind}"><div class="qn">Question ${n}${a.danger ? ' · <span class="err">a destructive change</span>' : ''}</div><div class="qt">${esc(a.question)}</div>${sub}`;
   if (kind === 'confirm') {
     const yes = confirmDefault(a);

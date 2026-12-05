@@ -212,7 +212,7 @@ export function renderPlanHtml(plan: Plan, nonce: string, cspSource: string, bus
       const cls = [l.danger ? 'danger' : '', heading ? 'heading' : ''].filter(Boolean).join(' ');
       return `<div class="line${cls ? ' ' + cls : ''}">${escape(l.text) || '&nbsp;'}</div>`;
     })
-    .join('\n');
+    .join(''); // no line break between them: the summary keeps its spaces (white-space: pre)
   const danger = c.deleted > 0 || c.irreversible > 0;
   return `<!DOCTYPE html>
 <html lang="en">

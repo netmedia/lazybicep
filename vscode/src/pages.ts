@@ -79,7 +79,7 @@ function setupBody(p: ProjectInfo, selected: string): string {
   let h = `<div class="head">${icon('lb')}<h2>${esc(p.name)}</h2></div>`;
   h += `<div class="sub"><div class="dots">${complete ? `<span class="pill done">${complete} complete</span>` : ''}${open ? `<span class="pill open">${open} open</span>` : ''}${
     !complete && !open ? `<span class="pill none">${saved.length ? 'answers saved' : 'no environment set up'}</span>` : ''
-  }</div><div class="path">infra/infra.map.json${p.kit ? ` · kit ${esc(p.kit)}` : ''}</div></div>`;
+  }</div><div class="path"><span class="nowrap">infra/infra.map.json${p.kit ? ' ·' : ''}</span>${p.kit ? ` <span class="nowrap">kit ${esc(p.kit)}</span>` : ''}</div></div>`;
   h += `<div class="tools"><button class="btn" ${run('lazybicep.openProject')}>${icon('eye')}Open the project</button><span class="icons">${act('pass', 'Validate', run('lazybicep.validate'))}${act('gear', 'Generate main.bicep and the workflows', run('lazybicep.generate'))}${act('refresh', 'Refresh', run('lazybicep.refresh'))}</span></div>`;
   h += `<div class="progress"><div class="bar"><span>${saved.length} of ${envs.length} environments set up</span><span>${envs.length ? Math.round((100 * saved.length) / envs.length) : 0}%</span></div>${meter(saved.length, envs.length)}</div>`;
   h += `<div class="stats">${stat(p.resources.length, 'resources')}${stat(apps(p).length, 'apps')}${stat(repos, repos === 1 ? 'repository' : 'repositories')}</div>`;
@@ -119,17 +119,17 @@ body { padding: 0 40px 40px; }
 .pagehead .h { display: flex; align-items: center; gap: 10px; font-size: 1.15em; font-weight: 600; } .pagehead .h .ico { width: 18px; height: 18px; } .pagehead .h .muted { font-weight: 400; font-size: .87em; }
 .tabs { display: flex; gap: 22px; margin-top: 12px; border-bottom: 1px solid var(--vscode-panel-border); }
 .tab { padding: 0 0 7px; color: var(--vscode-descriptionForeground); border-bottom: 2px solid transparent; cursor: pointer; background: none; border-top: 0; border-left: 0; border-right: 0; font: inherit; }
-.tab:hover { color: var(--vscode-foreground); } .tab.on { color: var(--vscode-foreground); border-bottom-color: var(--vscode-focusBorder); }
+.tab:hover { color: var(--vscode-foreground); } .tab.on { color: var(--vscode-foreground); border-bottom-color: var(--nm-accent); }
 .toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--vscode-panel-border); flex-wrap: wrap; }
 .toolbar .grow { flex: 1; } .toolbar .note { color: var(--vscode-descriptionForeground); }
 .envs { display: inline-flex; gap: 4px; align-items: center; } .envs .chip { cursor: pointer; border: 1px solid transparent; }
-.envs .chip.on { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.envs .chip.on { background: var(--nm-btn); color: var(--nm-btn-fg); }
 .envs .chip:not(.on) { background: transparent; border-color: var(--vscode-panel-border); color: var(--vscode-foreground); font-weight: 400; }
 .doc { max-width: 1040px; padding-top: 6px; }
 .doc h3 { font-size: 1.15em; margin: 18px 0 6px; font-weight: 600; }
 .card .nm { font-family: var(--vscode-editor-font-family); font-size: .9em; color: var(--vscode-descriptionForeground); }
 .card .src { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
-.uses { display: flex; flex-wrap: wrap; gap: 2px 14px; } .uses span { white-space: nowrap; } .uses .ico { color: var(--vscode-textLink-foreground); width: 14px; height: 14px; margin-right: 4px; }
+.uses { display: flex; flex-wrap: wrap; gap: 2px 14px; } .uses span { white-space: nowrap; } .uses .ico { color: var(--nm-accent-text); width: 14px; height: 14px; margin-right: 4px; }
 table.grid { border-collapse: collapse; width: 100%; background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); margin-top: 10px; }
 table.grid th { text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 7px 12px; border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-sideBar-background); }
 table.grid td { padding: 6px 12px; border-bottom: 1px solid var(--vscode-panel-border); vertical-align: top; }
@@ -143,7 +143,7 @@ table.grid td .ico { margin-right: 8px; color: var(--vscode-descriptionForegroun
 .note { color: var(--vscode-descriptionForeground); font-size: .92em; margin-top: 8px; line-height: 1.5; }
 .empty { padding: 30px 0; color: var(--vscode-descriptionForeground); }
 .envl { line-height: 26px; display: flex; gap: 8px; align-items: center; } .envl b { width: 44px; font-weight: 600; }
-.app { line-height: 22px; } .app .ico { color: var(--vscode-textLink-foreground); margin-right: 4px; }
+.app { line-height: 22px; } .app .ico { color: var(--nm-accent-text); margin-right: 4px; }
 `;
 
 export interface CostState {
@@ -372,9 +372,9 @@ body { padding: 4px 12px 12px 16px; background: var(--vscode-sideBar-background)
 .search .ico { color: var(--vscode-descriptionForeground); width: 14px; height: 14px; }
 .seg { display: inline-flex; margin-bottom: 6px; } .seg button { font: inherit; font-size: .92em; padding: 1px 10px; border: 1px solid var(--vscode-panel-border); background: transparent; color: var(--vscode-foreground); cursor: pointer; }
 .seg button:first-child { border-radius: 2px 0 0 2px; } .seg button:last-child { border-radius: 0 2px 2px 0; border-left: 0; }
-.seg button.on { background: var(--vscode-button-background); border-color: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.seg button.on { background: var(--nm-btn); border-color: var(--nm-btn); color: var(--nm-btn-fg); }
 .row.off .grow { color: var(--vscode-disabledForeground); } .row .with { font-size: .88em; color: var(--vscode-disabledForeground); white-space: nowrap; }
-.kcard { border: 1px solid var(--vscode-panel-border); border-left: 2px solid var(--vscode-focusBorder); border-radius: 3px; background: var(--vscode-editor-background); padding: 8px 10px 10px; margin: 4px 0 8px; line-height: 1.45; }
+.kcard { border: 1px solid var(--vscode-panel-border); border-left: 3px solid var(--nm-accent); border-radius: 3px; background: var(--vscode-editor-background); padding: 8px 10px 10px; margin: 4px 0 8px; line-height: 1.45; }
 .kcard .kv { line-height: 20px; } .kcard .kv .l { width: 70px; } .kcard .actions { margin-top: 8px; }
 .section { margin-top: 10px; }
 .hidden { display: none !important; }

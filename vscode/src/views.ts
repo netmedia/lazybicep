@@ -104,6 +104,17 @@ export class Views implements vscode.Disposable {
     this.drawProject();
   }
 
+  // The catalog at a kind, as a click on it opens it (the screenshots).
+  catalogAt(kind: string): void {
+    this.kind = kind;
+    this.draw();
+  }
+
+  // A page's own message, as its click sends it (the screenshots).
+  message(which: 'setup' | 'catalog' | 'project', msg: Record<string, unknown>): void {
+    this.receive(which, { msg });
+  }
+
   // The HTML a view shows now (the tests read it).
   html(which: 'setup' | 'catalog' | 'project'): string {
     const f: Frame = { nonce: 'test', cspSource: 'test', version: this.version };
