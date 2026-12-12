@@ -4674,7 +4674,8 @@ function Get-AnswerQuestions([string]$Env, $Saved) {
     $v = [string](& $get 'budget')
     Q 'budget' "Monthly budget of $Env" $v $(if ($v -ne '-' -and -not ($v -match '^\d+$' -and [int64]$v -gt 0)) { "a whole amount (e.g. 150), or '-' for none" } else { '' })
     if ($v -and $v -ne '-') {
-        $m = [string](& $get 'budgetEmails')
+        # An answer that is missing comes back as an empty pipeline, which [string] leaves null in Windows PowerShell.
+        $m = "$(& $get 'budgetEmails')"
         $list = @($m.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         $bad = -not $list.Count -or @($list | Where-Object { $_ -notmatch '^[^@\s]+@[^@\s]+\.[^@\s]+$' }).Count
         Q 'budgetEmails' "Who gets the budget's mails" $m $(if ($bad) { 'e-mail addresses, comma-separated' } else { '' })

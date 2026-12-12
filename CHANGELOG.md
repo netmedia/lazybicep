@@ -4,6 +4,12 @@ What changed in LazyBicep, newest first. The kit's version is in `infra/kit.json
 with `.\initintoproject.ps1 <project>\infra -Update`. What is built but not yet run against Azure:
 [docs/TODO.md](docs/TODO.md).
 
+## 0.6.1 (2026-12-12)
+
+- **Fixed:** `-Validate` (and `-Answers`, `-SummaryOnly`) stopped with "You cannot call a method on a null-valued
+  expression" in Windows PowerShell when an environment's answers had a `budget` but no `budgetEmails`; the missing
+  answer is now listed as open (exit 3). Found preparing PiiGateway's `dev` answers.
+
 ## 0.6.0 (2026-12-05; the LazySpec look)
 
 The plan: [docs/plans/vscode-look.md](docs/plans/vscode-look.md). The developer guide's VS Code chapter is

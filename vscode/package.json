@@ -2,7 +2,7 @@
   "name": "lazybicep",
   "displayName": "LazyBicep",
   "description": "A project's Azure infrastructure from one map: the map and answers with help, problems on their lines, generate and validate (the LazyBicep kit in infra/).",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "netmedia",
   "author": {
     "name": "Netmedia",
