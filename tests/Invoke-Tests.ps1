@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
 LazyBicep's tests of prepared answers, -Validate and a start without questions (kit 0.3.0).
@@ -182,6 +182,7 @@ Test-That 'complete answers: exit 0, no Azure or GitHub call' {
 $complete = [IO.File]::ReadAllText($testFile)
 foreach ($case in @(
         @{ Name = 'budget removed'; Remove = { param($a) $a.PSObject.Properties.Remove('budget') }; Want = '^budget' },
+        @{ Name = 'budgetEmails removed'; Remove = { param($a) $a.PSObject.Properties.Remove('budgetEmails') }; Want = '^budgetEmails' },
         @{ Name = "names.$($nameDef.key) removed"; Remove = { param($a) $a.names.PSObject.Properties.Remove([string]$nameDef.key) }; Want = "^names\.$($nameDef.key)" },
         @{ Name = "$($sizeDef.size.answer) removed"; Remove = { param($a) $a.PSObject.Properties.Remove([string]$sizeDef.size.answer) }; Want = "^$([regex]::Escape([string]$sizeDef.size.answer))" },
         @{ Name = 'subscriptionId not a GUID'; Remove = { param($a) $a.subscriptionId = 'contoso' }; Want = '^subscriptionId' },
